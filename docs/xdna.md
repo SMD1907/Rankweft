@@ -8,7 +8,17 @@
 
 ## Запуск на своём компьютере
 
-Режим экспериментальный. Проверена комбинация Strix Point, Linux x86-64 с драйвером amdxdna, XRT 2.27.0 и пакетом `ryzenai-dynamic-dispatch` версии 1.9.0. Нужны устройства `/dev/accel/accel0` и счётчики `drm-engine-npu` в `/proc/<pid>/fdinfo`. Для сборки нужны Rust 1.88 или новее с Cargo, g++ с C++20, ar и заголовки XRT. В SDK должны быть OpsFusion, `voe/lib`, образ `stx_SD_unified_fastpm_2x4x4` и транзакции `sd_fastpm` для AIE2P. У других версий SDK могут отличаться имена и ABI. [Настройка SDK](install.md#ускорение-на-strix-point), [XRT 2.27 для Arch Linux](xdna-linux.md) и [документация AMD](https://ryzenai.docs.amd.com/en/latest/modelrun.html).
+Режим экспериментальный. Проверена комбинация Strix Point, Linux x86-64 с драйвером amdxdna, XRT 2.27.0 и пакетом `ryzenai-dynamic-dispatch` версии 1.9.0. Нужны устройства `/dev/accel/accel0` и счётчики `drm-engine-npu` в `/proc/<pid>/fdinfo`. Для сборки нужны Rust 1.88 или новее с Cargo, g++ с C++20, ar и заголовки XRT. В SDK должны быть OpsFusion, `voe/lib`, образ `stx_SD_unified_fastpm_2x4x4` и транзакции `sd_fastpm` для AIE2P. У других версий SDK могут отличаться имена и ABI. [Настройка SDK](install.md#3-установите-ryzen-ai-sdk), [XRT 2.27 для Arch Linux](xdna-linux.md) и [документация AMD](https://ryzenai.docs.amd.com/en/latest/modelrun.html).
+
+На Ubuntu со совместимым XRT установите компиляторы и [Rust](https://rustup.rs/). В стандартном комплекте AMD 1.9 для Ubuntu поставляется XRT 2.26.
+
+```bash
+sudo apt install -y build-essential binutils cmake
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+source "$HOME/.cargo/env"
+rustc --version
+cargo --version
+```
 
 1. Подготовьте [исходный FP32 ONNX](../install.sh) и токенизатор. Если они уже есть, пропустите скачивание. Для экспорта потребуются ещё около 347 МиБ на диске. Экспортёр оставляет резерв в 4 ГиБ доступной памяти.
 

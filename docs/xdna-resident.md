@@ -19,7 +19,7 @@ DD означает AMD Dynamic Dispatch. С XRT и без `--short-plans` на 
 
 ## Сборка
 
-Проверена одна комбинация оборудования и ПО. Для повторения нужны Linux x86-64, Strix Point `0x17f0`, `vbnv=NPU Strix`, прошивка `1.1.2.64`, XRT 2.27.0, AMD Ryzen AI SDK с Dynamic Dispatch 1.9.0, заголовками AIE, Peano 22 и `xclbinutil`. Сначала [скачайте веса FP32](install.md#linux) и [установите Rust и Cargo](install.md#ускорение-на-strix-point). В SDK для упаковки нужны `onnx` и `ml_dtypes`. Для другой прошивки Rust откажется открывать XRT, поскольку для неё не проверены программа и расписание передач.
+Проверена одна комбинация оборудования и ПО. Для повторения нужны Linux x86-64, Strix Point `0x17f0`, `vbnv=NPU Strix`, прошивка `1.1.2.64`, XRT 2.27.0, AMD Ryzen AI SDK с Dynamic Dispatch 1.9.0, заголовками AIE, Peano 22 и `xclbinutil`. Сначала [скачайте веса FP32](install.md#5-скачайте-обе-модели) и [установите Rust и Cargo](xdna.md#запуск-на-своём-компьютере). В SDK для упаковки нужны `onnx` и `ml_dtypes`. Для другой прошивки Rust откажется открывать XRT, поскольку для неё не проверены программа и расписание передач.
 
 Выполняйте команды из отдельной копии исходников. `scripts/build-xdna` собирает исполняемый файл именно в `build/xdna/target/release` текущей копии. Он может заменить уже существующий файл. Для установленных отдельно весов задайте `NPU_EMBEDDING_DIR`. Каталоги с результатами экспорта должны быть новыми. Готовый профиль DD содержит абсолютные пути к файлам весов.
 
@@ -40,7 +40,23 @@ uv pip install --python "$MLIR_AIE_VENV/bin/python" aiofiles rich \
 
 ## Проверка и откат
 
-[Запуск Hub и проверка одного запроса](../README.md#запуск-на-npu) используют порт 8877. Для отдельного теста производительности завершите этот экземпляр через Ctrl+C.
+[Запустите сервер](xdna-linux.md#7-запустите-сервер). Чтобы проверить XRT, отправьте во втором терминале один текст из 1022 повторов ` data`. Вместе с двумя служебными токенами получится полный вход.
+
+```bash
+cd "$HOME/opt/rankweft"
+.venv/bin/python - <<'PY'
+from hub_runtime.http_backend import Endpoint
+
+hub = Endpoint("http://127.0.0.1:8877")
+body = {"model": "bge-m3:cls1024", "input": " data" * 1022}
+result = hub.json("/v1/embeddings", body, timeout=180)
+health = hub.json("/v1/embeddings/health", timeout=10)
+print(result["usage"]["prompt_tokens"], health["location"], health["providers"])
+print(health["npu_assignment"], hub.json("/api/status", timeout=10)["model_status"]["xdna"])
+PY
+```
+
+Проверьте `1024`, `local`, `XRT AIE2P`, 24 блока на NPU и рост счётчика `full`. Для отдельного теста производительности завершите этот экземпляр через Ctrl+C.
 
 Освободите NPU для теста. Первый запуск создаёт отдельный Hub на свободном порту. Сценарий требует доступа к устройству и счётчикам DRM.
 

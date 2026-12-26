@@ -6,7 +6,7 @@
 
 ## Установка и файлы
 
-[Установка с нуля](install.md) включает драйвер, Ryzen AI SDK, экспорт обоих профилей BGE-M3 и загрузку ранкера. Для запуска одного семейства доступен [отдельный NPU-сервер](standalone.md).
+Установка с нуля для [Ubuntu 24.04](install.md) и [CachyOS или Arch Linux](xdna-linux.md). Для запуска одного семейства доступен [отдельный NPU-сервер](standalone.md).
 
 Лаунчер ищет SDK в `~/opt/ryzenai-venv`, XRT в `/opt/xilinx/xrt`. Пути переопределяют `RYZEN_AI_INSTALLATION_PATH`, `XILINX_XRT` и `RYZENAI_COMPAT_DIR`. Каталог экспорта BGE-M3 задают `--model-dir` или `NPU_EMBEDDING_DIR`.
 
