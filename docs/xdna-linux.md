@@ -53,6 +53,8 @@ source /opt/xilinx/xrt/setup.sh
 xrt-smi examine
 ```
 
+Если `xrt-smi` сообщает об отсутствии `libboost_filesystem.so` требуемой версии, проверьте `ldd /opt/xilinx/xrt/bin/unwrapped/xrt-smi`. После обновления Boost пересоберите XRT и плагин с установленными библиотеками.
+
 ## Ryzen AI SDK
 
 Создайте каталог `mkdir -p "$HOME/amd"` и скачайте в него `ryzen_ai-1.9.0.tgz` из [раздела установки AMD](https://ryzenai.docs.amd.com/en/latest/linux.html). В Bash подготовьте Python для установщика.
@@ -70,4 +72,4 @@ mkdir -p "$HOME/opt/ryzenai-compat/lib"
 ln -s /usr/lib/libncursesw.so.6 "$HOME/opt/ryzenai-compat/lib/libncurses.so.6"
 ```
 
-После появления `VitisAIExecutionProvider` подготовьте [профили Hub](install.md#профили-и-запуск-hub) или [профиль DD](xdna.md). Для Rust и Cargo можно установить `sudo pacman -S --needed rust`. Сборка [AIE2P](xdna-resident.md) дополнительно проверяет версию SDK, прошивки и Peano.
+Для XRT AIE2P или Dynamic Dispatch установите Rust и Cargo командой `sudo pacman -S --needed rust` и перейдите к [сборке на Strix Point](install.md#ускорение-на-strix-point). Для [профилей VitisAI](install.md#профили-и-запуск-hub) достаточно SDK с `VitisAIExecutionProvider`.

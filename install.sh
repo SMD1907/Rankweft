@@ -1,34 +1,27 @@
 #!/usr/bin/env bash
-# Install ONLY the BGE-M3 HTTP embedding server dependencies with uv.
-# The AMD Ryzen AI SDK/reranker environment is intentionally never modified.
+# Keep export dependencies separate from AMD's VitisAI environment.
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 venv="$root/.venv"
 model_dir="${NPU_EMBEDDING_DIR:-$root/bge-m3}"
 python_version=3.12
-get_cpu=0
+get_fp32=0
 get_npu=0
 
 usage() {
   cat <<'HELP'
-Usage: ./install.sh [--download-cpu | --download-npu | --download-all]
-                    [--venv /path/to/new/isolated/venv]
+Usage: ./install.sh [--download-fp32 | --download-npu | --download-all]
+                    [--venv /path/to/isolated/venv]
                     [--model-dir /path/to/bge-m3] [--python 3.12]
 
-uv creates/updates an isolated Python environment for BGE-M3 CPU ONNX only.
-Use a separate environment for the AMD Ryzen AI SDK and reranker.
+Install the BGE-M3 export tools with uv. The Ryzen AI SDK remains separate.
 
-  --download-cpu  Download dynamic-batch BGE-M3 ONNX weights (~2.3 GB)
-  --download-npu  Download AMD static-batch NPU ONNX weights (~2.3 GB)
-  --download-all  Download both graphs and tokenizer (~4.6 GB)
+  --download-fp32  Source ONNX for Hub on XDNA2, XRT and CUDA (~2.3 GB)
+  --download-npu   AMD static ONNX for standalone run-npu-server (~2.3 GB)
+  --download-all   Both ONNX graphs and the tokenizer (~4.6 GB)
 
-The NPU backend must use your separately installed Ryzen AI SDK runtime:
-  NPU_SERVICE=embeddings EMBEDDING_RUNTIME=sdk EMBEDDING_BACKEND=npu \
-    NPU_PORT=8766 ./run-npu-server
-
-For CPU embeddings, the default isolated uv environment is used:
-  NPU_SERVICE=embeddings EMBEDDING_BACKEND=cpu ./run-npu-server
-
+NPU Hub setup: docs/install.md
+XRT AIE2P for Strix Point: docs/xdna-resident.md
 uv installation: https://docs.astral.sh/uv/getting-started/installation/
 HELP
 }
@@ -37,9 +30,9 @@ while (($#)); do
     --venv) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; venv="$2"; shift 2 ;;
     --model-dir) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; model_dir="$2"; shift 2 ;;
     --python) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; python_version="$2"; shift 2 ;;
-    --download-cpu) get_cpu=1; shift ;;
+    --download-fp32|--download-cpu) get_fp32=1; shift ;;
     --download-npu) get_npu=1; shift ;;
-    --download-all) get_cpu=1; get_npu=1; shift ;;
+    --download-all) get_fp32=1; get_npu=1; shift ;;
     --help|-h) usage; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -82,9 +75,9 @@ echo "[install] Installing dependencies with uv into $venv"
 UV_PROJECT_ENVIRONMENT="$venv" uv sync --project "$root" --locked --inexact --group cpu --python "$python"
 uv pip check --python "$python"
 
-if ((get_cpu || get_npu)); then
-  graph=cpu
-  if ((get_cpu && get_npu)); then
+if ((get_fp32 || get_npu)); then
+  graph=fp32
+  if ((get_fp32 && get_npu)); then
     graph=all
   elif ((get_npu)); then
     graph=npu
@@ -92,19 +85,16 @@ if ((get_cpu || get_npu)); then
   "$python" "$root/scripts/download_bge.py" "$graph" --model-dir "$model_dir"
 fi
 
-EMBEDDING_VENV="$venv" NPU_SERVICE=embeddings EMBEDDING_BACKEND=cpu EMBEDDING_RUNTIME=isolated \
-  "$root/run-npu-server" --check
-cat <<'DONE'
-
-[install] CPU environment ready.
-
-Run embeddings in a separate terminal (default port 8766):
-  NPU_SERVICE=embeddings EMBEDDING_BACKEND=cpu ./run-npu-server
-
-Check and benchmark it:
-  curl -f http://127.0.0.1:8766/v1/embeddings/health
-  .venv/bin/python -m benchmarks.bench_embeddings --url http://127.0.0.1:8766/v1/embeddings --total 1024 --batch 32 --concurrency 4
-
-NPU embeddings (requires working external Ryzen AI SDK, no uv SDK modifications):
-  NPU_SERVICE=embeddings EMBEDDING_RUNTIME=sdk EMBEDDING_BACKEND=npu ./run-npu-server
-DONE
+"$python" -c 'import huggingface_hub, onnx, onnxruntime'
+echo '[install] Export environment ready.'
+if ((get_fp32)); then
+  echo '[install] XDNA2 Hub with VitisAI (requires Ryzen AI SDK):'
+  printf '  cd %q\n' "$root"
+  printf '  %q -m scripts.prepare_long_profiles --model-dir %q --length 512 --length 1024\n' "$python" "$model_dir"
+  printf '  NPU_EMBEDDING_DIR=%q %q --config %q\n' "$model_dir" "$root/run-model-hub" "$root/config/local-npu.json"
+  echo '[install] For XRT AIE2P on Strix Point see docs/xdna-resident.md.'
+fi
+if ((get_npu)); then
+  echo '[install] Standalone AMD NPU embeddings (requires Ryzen AI SDK):'
+  printf '  NPU_EMBEDDING_DIR=%q NPU_SERVICE=embeddings %q\n' "$model_dir" "$root/run-npu-server"
+fi

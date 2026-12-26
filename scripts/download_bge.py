@@ -32,7 +32,11 @@ def download_graph(root, repo, revision, graph, weights):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('graph', choices=('cpu', 'npu', 'all'), help='Use cpu for Hub, CUDA and CPU')
+    parser.add_argument(
+        'graph',
+        choices=('fp32', 'npu', 'all', 'cpu'),
+        help='fp32 for Hub and CUDA, npu for the standalone AMD graph, cpu is an alias for fp32',
+    )
     parser.add_argument('--model-dir', type=Path, default=os.getenv('NPU_EMBEDDING_DIR') or ROOT / 'bge-m3')
     args = parser.parse_args(argv)
     root = args.model_dir.expanduser().resolve()
@@ -45,7 +49,7 @@ def main(argv=None):
     )
     for name in TOKENIZER_FILES:
         require_file(root / name, 'tokenizer')
-    if args.graph in ('cpu', 'all'):
+    if args.graph in ('fp32', 'cpu', 'all'):
         download_graph(
             root,
             'newtechstudio/bge-m3-onnx',

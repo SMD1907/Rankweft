@@ -130,6 +130,33 @@ def test_standalone_discovery_and_unload(monkeypatch):
     )
 
 
+def test_standalone_requires_npu_on_startup_and_reload(tmp_path, monkeypatch):
+    from unittest.mock import Mock, call
+
+    from hub_runtime import standalone
+
+    load = Mock(side_effect=RuntimeError('NPU unavailable'))
+    monkeypatch.setenv('NPU_EMBEDDING_DIR', str(tmp_path))
+    monkeypatch.setenv('NPU_SERVICE', 'embeddings')
+    monkeypatch.delenv('EMBEDDING_BACKEND', raising=False)
+    monkeypatch.delenv('MODEL_ADMIN_TOKEN', raising=False)
+    monkeypatch.setattr(standalone, 'BgeM3', load)
+    monkeypatch.setattr(standalone, 'serve', lambda *args, **kwargs: pytest.fail('unexpected server'))
+    with pytest.raises(RuntimeError, match='NPU unavailable'):
+        standalone.main()
+    client = create_app().test_client()
+    url = '/admin/embeddings/load'
+    assert client.post(url, json={}).status_code == 503
+    assert client.post(url, json={'backend': None}).status_code == 400
+    assert load.call_args_list == [call(tmp_path, 'npu')] * 2
+    load.reset_mock()
+    load.side_effect = None
+    load.return_value = CpuEngine()
+    assert client.post(url, json={'backend': 'cpu'}).status_code == 200
+    assert client.post(url, json={}).status_code == 200
+    load.assert_called_once_with(tmp_path, 'cpu')
+
+
 def test_malformed_commands_cannot_change_active_models(tmp_path, monkeypatch):
     from unittest.mock import Mock
 

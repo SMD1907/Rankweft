@@ -52,8 +52,8 @@ ps -eo pid,rss,comm --sort=-rss | head -15
 
 ## Ошибки при запуске
 
-- `Port ... is unavailable`. Проверьте `ss -ltn`. Для CPU задайте `NPU_PORT=8876`, для Hub — `./run-model-hub --port 8877`. Используйте тот же порт в клиенте.
-- `Python missing`. Проверьте `server.runtime` и путь до `bin/python`. Для CPU создайте окружение через `./install.sh`. Для VitisAI нужен [отдельный SDK](install.md#драйвер-и-sdk).
+- `Port ... is unavailable`. Проверьте `ss -ltn`. Для отдельного сервера задайте `NPU_PORT=8876`, для Hub — `./run-model-hub --port 8877`. Используйте тот же порт в клиенте.
+- `Python missing`. Проверьте `server.runtime` и путь до `bin/python`. Для запуска на NPU нужен [отдельный SDK](install.md#установка-sdk). Проверьте `RYZEN_AI_INSTALLATION_PATH`.
 - `Different profile already exists`. Экспортёр не заменяет отличающийся граф. Подготовьте новый каталог модели с исходным ONNX и его внешними тензорами, повторите экспорт через `--model-dir` и укажите каталог в JSON.
 - `xrt-smi examine` не видит устройство. Проверьте `uname -r`, `ls -l /dev/accel/accel0` и `journalctl -k -b | grep -i amdxdna`. При ошибке `undefined symbol` сверьте версии XRT и плагина XDNA.
 - Сбой прогрева. Сопоставьте фактическую длину графа и профиль. В каталоге кэша проверьте `vitisai_ep_report.json`. После смены SDK задайте новый `embeddings.cache_dir` и повторите загрузку. [Проверка размещения](models.md#подготовка-и-выполнение-с-vitisai).

@@ -1,107 +1,43 @@
-# Установка с нуля
+# Установка на AMD XDNA2 с нуля
 
-| Задача | Платформа | Что запустить |
-|---|---|---|
-| Векторы BGE-M3, поиск в памяти | [Linux](#linux), [Windows x64](#windows), [macOS на Apple Silicon](#macos) | CPU, `127.0.0.1:8766` |
-| Векторы и ранжирование | [Linux с AMD XDNA2](#amd-xdna2-на-ubuntu-2404) | Hub с VitisAI, `127.0.0.1:8767` |
-| Ускоренный `cls1024` | [Strix Point](#ускорение-на-strix-point) | Rust с Dynamic Dispatch или XRT |
-| Векторы на NVIDIA | [Windows с CUDA](windows-cuda.md) | Hub с CUDA, `127.0.0.1:8767` |
-| Генерация и OCR | [Linux с FLM или ROCm](#генерация-и-ocr) | Дополнительные модели Hub |
+Rankweft запускает BGE-M3 на NPU под Linux. Во всех трёх режимах API принимает `bge-m3:cls1024`. [Локальный конфиг](../config/local-npu.json) отключает удалённый сервер и кэш векторов.
 
-Для первой установки нужен интернет. [uv](https://docs.astral.sh/uv/getting-started/installation/) загружает Python 3.12. [Загрузчик](../scripts/download_bge.py) получает токенизатор и ONNX из Hugging Face. На каждую модель BGE нужно около 2,3 ГБ плюс место для окружения, профилей и кэша. После загрузки BGE работает локально.
+| Движок | Когда выбирать | HTTP на 1024 токенах |
+|---|---|---:|
+| [XRT AIE2P](#ускорение-на-strix-point) | Strix Point, XRT 2.27.0, прошивка `1.1.2.64`. Все 24 блока за один вызов | 15 454–18 410 токенов/с |
+| [AMD Dynamic Dispatch](xdna.md) | Strix Point с SDK 1.9, без сборки ядра AIE2P | 10 707 токенов/с |
+| [VitisAI](#профили-и-запуск-hub) | Стандартный путь через AMD ONNX Runtime. Поддерживает также `cls512` и ранкер | 2 385 токенов/с |
+
+[Условия замеров](npu-benchmarks.md) — Ryzen AI 9 365, 720 разных текстов, после прогрева. У режимов различаются настройки питания. В комбинированном режиме XRT принимает 577–1024 токена, AMD Dynamic Dispatch обрабатывает более короткие входы на том же NPU.
 
 ## Linux
 
-В Bash на Ubuntu или Debian установите Git, curl и библиотеки CPU.
+Для первой установки нужны Bash, доступ к GitHub, PyPI, AMD и Hugging Face. Веса BGE-M3 и ранкера занимают около 2,3 ГБ каждые. Кроме них понадобится место для SDK, окружений и кэша компиляции.
+
+На Ubuntu 24.04 установите Git, curl и [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 ```bash
 sudo apt update
-sudo apt install -y git curl ca-certificates libgomp1 libstdc++6
+sudo apt install -y git curl ca-certificates libgomp1 libstdc++6 python3
 curl -LsSf https://astral.sh/uv/0.14.0/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-На Fedora подойдут `sudo dnf install git curl ca-certificates libgomp libstdc++ uv`, на Arch Linux — `sudo pacman -S --needed git curl ca-certificates libgomp libstdc++ uv`. Дальше команды общие.
+На Arch Linux и CachyOS установите `sudo pacman -S --needed git curl ca-certificates libgomp libstdc++ python uv`. Дальше команды общие.
 
 ```bash
 git clone https://github.com/SMD1907/Rankweft.git "$HOME/opt/rankweft"
 cd "$HOME/opt/rankweft"
-./install.sh --download-cpu
+./install.sh --download-fp32
 ```
 
-Для [Hub на NPU](#amd-xdna2-на-ubuntu-2404) переходите к установке AMD. Для CPU запустите сервер.
+`--download-fp32` скачивает токенизатор и исходные веса для всех трёх движков Hub. Отдельная `.venv` нужна для подготовки графов и проверки точности. Лаунчер запускает Hub из AMD SDK. Флаг `--download-npu` выбирает другой статический граф для [отдельного сервера](standalone.md).
 
-```bash
-NPU_SERVICE=embeddings EMBEDDING_BACKEND=cpu ./run-npu-server
-```
+Если загрузка прервалась, проверьте доступ к Hugging Face и повторите ту же команду. При наличии готовых весов `./install.sh` устанавливает только инструменты. Для весов вне проекта укажите `NPU_EMBEDDING_DIR` перед установкой и перед запуском.
 
-Во втором терминале выполните [проверку](#проверка-cpu). Если порт занят, добавьте `NPU_PORT=8876` перед командой запуска и замените порт в проверке. Для повторного запуска достаточно команды сервера из корня проекта. При прерванной загрузке повторите `./install.sh --download-cpu`. С готовыми весами `./install.sh` устанавливает только зависимости. При ошибке `Incomplete … download` проверьте доступ к Hugging Face и повторите загрузку.
-
-## Windows
-
-В PowerShell установите [Git](https://git-scm.com/install/windows), [uv](https://docs.astral.sh/uv/getting-started/installation/) и [библиотеки Visual C++ x64](https://aka.ms/vc14/vc_redist.x64.exe).
-
-```powershell
-winget install -e --id Git.Git
-winget install -e --id astral-sh.uv
-winget install -e --id Microsoft.VCRedist.2015+.x64
-```
-
-Откройте новый PowerShell.
-
-```powershell
-git clone https://github.com/SMD1907/Rankweft.git "$HOME\Rankweft"
-Set-Location "$HOME\Rankweft"
-```
-
-Для NVIDIA продолжите с [установки CUDA](windows-cuda.md). Для CPU выполните команды ниже.
-
-```powershell
-uv sync --locked --group cpu --python 3.12
-.\.venv\Scripts\python.exe -m scripts.download_bge cpu
-$env:NPU_SERVICE = "embeddings"
-$env:EMBEDDING_BACKEND = "cpu"
-$env:NPU_PORT = "8766"
-.\.venv\Scripts\python.exe -m hub_runtime.standalone
-```
-
-После сообщения `[server] HTTP` проверьте во втором PowerShell.
-
-```powershell
-Set-Location "$HOME\Rankweft"
-Invoke-RestMethod http://127.0.0.1:8766/v1/embeddings/health
-.\.venv\Scripts\python.exe -m examples.search --url http://127.0.0.1:8766
-```
-
-## macOS
-
-В [uv.lock](../uv.lock) для ONNX Runtime есть сборка под macOS 14+ на Apple Silicon. Установите Git командой `xcode-select --install` и дождитесь завершения установки инструментов Apple.
-
-```bash
-curl -LsSf https://astral.sh/uv/0.14.0/install.sh | sh
-export PATH="$HOME/.local/bin:$PATH"
-git clone https://github.com/SMD1907/Rankweft.git "$HOME/opt/rankweft"
-cd "$HOME/opt/rankweft"
-uv sync --locked --group cpu --python 3.12
-.venv/bin/python -m scripts.download_bge cpu
-NPU_SERVICE=embeddings EMBEDDING_BACKEND=cpu NPU_PORT=8766 .venv/bin/python -m hub_runtime.standalone
-```
-
-## Проверка CPU
-
-После сообщения `[server] HTTP` откройте второй терминал на Linux или macOS.
-
-```bash
-cd "$HOME/opt/rankweft"
-curl -fsS http://127.0.0.1:8766/v1/embeddings/health
-.venv/bin/python -m examples.search --url http://127.0.0.1:8766
-```
-
-Ожидаются `status=ok`, `backend=cpu` и три фрагмента в порядке убывания `cosine`. Ctrl+C в первом терминале останавливает сервер. При повторном запуске на Windows или macOS достаточно снова задать переменные окружения и запустить `hub_runtime.standalone`. [Порты, ограничения и параметры очереди](standalone.md).
+**Дальше** — [XRT 2.27 на Arch Linux и CachyOS](xdna-linux.md) или [драйвер AMD на Ubuntu](#amd-xdna2-на-ubuntu-2404). Если драйвер и SDK уже установлены, проверьте `./run-model-hub --check` и выберите [XRT или DD](#ускорение-на-strix-point) либо [VitisAI](#профили-и-запуск-hub).
 
 ## AMD XDNA2 на Ubuntu 24.04
-
-Начните с [подготовки Linux](#linux), включая `./install.sh --download-cpu`. Этот граф FP32 служит исходником для профилей Hub. Флаг `--download-npu` относится к [отдельному серверу](standalone.md).
 
 ### Драйвер и SDK
 
@@ -149,7 +85,34 @@ uv pip install --python "$sdk" 'flask>=3,<4' 'waitress>=3,<4'
 
 В списке нужен `VitisAIExecutionProvider`. При другом пути задайте `RYZEN_AI_INSTALLATION_PATH` равным каталогу окружения SDK. Лаунчер сам настраивает пути библиотек. [Диагностика](troubleshooting.md).
 
-### Профили и запуск Hub
+## Ускорение на Strix Point
+
+Для `bge-m3:cls1024` проверены XRT 2.27.0, AMD Dynamic Dispatch 1.9, Rust от 1.88 с Cargo и компилятор C++20. Версия XRT в комплекте драйверов AMD 1.9 для Ubuntu — 2.26. Для Arch Linux и CachyOS доступна [сборка XRT 2.27 и плагина XDNA](xdna-linux.md). На Ubuntu с совместимой версией XRT установите компиляторы и [rustup](https://rustup.rs/).
+
+```bash
+sudo apt install -y build-essential binutils cmake
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+source "$HOME/.cargo/env"
+rustc --version
+cargo --version
+```
+
+В каталоге `$HOME/opt/rankweft` выберите один вариант сборки.
+
+- **XRT AIE2P**. [Соберите ядро и профиль](xdna-resident.md#сборка) с Peano 22, MLIR-AIE 1.4.5 и заголовками SDK. Затем [запустите Hub и проверьте длинный вход](../README.md#запуск-на-npu). Это режим замера 18 410 токенов/с.
+- **Dynamic Dispatch**. Выполните `./scripts/build-xdna`, затем [запустите Hub с профилем DD](xdna.md#запуск-на-своём-компьютере). Сборка MLIR-AIE для этого режима не нужна.
+
+Оба варианта используют `config/local-npu.json` и порт 8877. Запрашивайте `bge-m3:cls1024` явно. Для ранжирования можно отдельно подготовить ранкер командой `.venv/bin/python -m scripts.prepare_reranker --download`. Для `cls512` нужен экспорт VitisAI.
+
+### Проверка XRT
+
+В [примере из README](../README.md#запуск-на-npu) строка `" data"` даёт один токен на повтор. Два служебных токена дополняют 1022 повтора до 1024. Это проверка маршрута одного запроса. Для измерения скорости используйте [разные тексты](xdna-profiling.md).
+
+Ожидаются `location=local`, `XRT AIE2P` в `providers`, `npu_assignment.npu=24` и увеличение `model_status.xdna.full` в `/api/status`. Для длины 577–1023 растёт `resident_masked`. Если порт занят, добавьте `--port 8878` к команде запуска и укажите тот же порт в клиенте. Для остановки нажмите Ctrl+C.
+
+## Профили и запуск Hub
+
+Для VitisAI экспортируйте два статических профиля, подготовьте ранкер и запустите Hub на `127.0.0.1:8767`. Выполняйте команды в терминале без переменных `RANKWEFT_XDNA_PROFILE` и `RANKWEFT_XDNA_RESIDENT`.
 
 ```bash
 cd "$HOME/opt/rankweft"
@@ -173,21 +136,6 @@ curl -fsS http://127.0.0.1:8767/v1/rerank/health
 ```
 
 В результатах поиска появится `relevance_score`. У эмбеддера проверьте `location=local` и `npu_assignment.npu > 0`, у ранкера — `npu_assigned=true`. До первого запроса к модели её health может вернуть 503. [Настройки Hub и автозапуск](model-hub.md).
-
-## Ускорение на Strix Point
-
-Для `bge-m3:cls1024` проверены XRT 2.27.0, AMD Dynamic Dispatch 1.9, Rust от 1.88 с Cargo и компилятор C++20. Версия XRT в комплекте драйверов AMD 1.9 для Ubuntu — 2.26. Для Arch Linux и CachyOS доступна [сборка XRT 2.27 и плагина XDNA](xdna-linux.md). На Ubuntu с совместимой версией XRT установите компиляторы и [rustup](https://rustup.rs/).
-
-```bash
-sudo apt install -y build-essential binutils cmake
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-source "$HOME/.cargo/env"
-rustc --version
-cargo --version
-```
-
-- [Dynamic Dispatch](xdna.md) использует `./scripts/build-xdna` и переменную `RANKWEFT_XDNA_PROFILE`.
-- [XRT AIE2P](xdna-resident.md) выполняет все 24 блока энкодера за один вызов на входах длиной 577–1024. Нужны прошивка `1.1.2.64`, Peano 22, MLIR-AIE 1.4.5 и заголовки SDK. Инструкция включает сборку программы, экспорт весов и проверку качества.
 
 ## Генерация и OCR
 

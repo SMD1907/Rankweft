@@ -5,7 +5,7 @@ import pytest
 from scripts import download_bge
 
 
-@pytest.mark.parametrize('graph', ['cpu', 'npu', 'all'])
+@pytest.mark.parametrize('graph', ['fp32', 'cpu', 'npu', 'all'])
 def test_download_selects_pinned_graphs(tmp_path, monkeypatch, graph):
     requests = {}
     monkeypatch.setattr(download_bge, 'MIN_WEIGHT_BYTES', 10)
@@ -23,7 +23,7 @@ def test_download_selects_pinned_graphs(tmp_path, monkeypatch, graph):
     monkeypatch.setattr(download_bge, 'snapshot_download', fetch)
     download_bge.main([graph, '--model-dir', str(tmp_path)])
     assert 'tokenizer.json' in requests.pop('BAAI/bge-m3')
-    if graph in ('cpu', 'all'):
+    if graph in ('fp32', 'cpu', 'all'):
         assert requests.pop('newtechstudio/bge-m3-onnx') == {'onnx/model.onnx', 'onnx/model.onnx_data'}
     if graph in ('npu', 'all'):
         assert requests.pop('amd/bge-m3-onnx') == {'bge-m3.onnx', 'bge-m3.onnx.data'}

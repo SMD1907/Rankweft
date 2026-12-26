@@ -1,4 +1,4 @@
-"""Standalone HTTP server for CPU or NPU embeddings and NPU reranking."""
+"""Standalone HTTP server for BGE-M3 and reranking on AMD NPU."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from .api.access import command_body, local_admin
 from .standalone_embeddings import MODEL as EMBEDDING_NAME
 from .standalone_embeddings import BgeM3, register_embeddings
 
+_UNSET = object()
+
 
 class ModelManager:
     """Only model lifetime and inference. No RAG, document ingestion or database."""
@@ -30,10 +32,15 @@ class ModelManager:
         with self.lock:
             return self.embedder
 
-    def load_embedding(self, backend='auto'):
-        if backend not in ('auto', 'cpu', 'npu'):
-            raise ValueError('backend must be auto, cpu or npu')
+    def load_embedding(self, backend=_UNSET):
         with self.lock:
+            # An empty load request keeps a live model or reuses the startup policy.
+            if backend is _UNSET:
+                if self.embedder is not None:
+                    return self.embedder
+                backend = os.environ.get('EMBEDDING_BACKEND', 'npu')
+            if backend not in ('auto', 'cpu', 'npu'):
+                raise ValueError('backend must be auto, cpu or npu')
             if self.embedder is not None and (backend == 'auto' or self.embedder.backend == backend):
                 return self.embedder
             # Explicit model switch: release old worker before loading new multi-GB session.
@@ -115,7 +122,7 @@ def create_app(tokenizer=None, session=None, inputs=(), providers=(), embedder=N
         if not isinstance(body, dict):
             return jsonify(error='Expected JSON object'), 400
         try:
-            instance = manager.load_embedding(body.get('backend', 'auto'))
+            instance = manager.load_embedding(body.get('backend', _UNSET))
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(error=str(exc)), 400
         except Exception:
@@ -187,7 +194,7 @@ def main():
         print(
             '[startup] loading BGE-M3 (tokenizer + ONNX session + warmup); HTTP starts after this', flush=True
         )
-        instance = manager.load_embedding(os.environ.get('EMBEDDING_BACKEND', 'auto'))
+        instance = manager.load_embedding()
         print(
             f'[embeddings] backend={instance.backend} providers={instance.providers} '
             f'max_tokens={instance.max_tokens} max_batch={instance.max_batch}',

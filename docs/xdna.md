@@ -13,7 +13,7 @@
 1. Подготовьте [исходный FP32 ONNX](../install.sh) и токенизатор. Если они уже есть, пропустите скачивание. Для экспорта потребуются ещё около 347 МиБ на диске. Экспортёр оставляет резерв в 4 ГиБ доступной памяти.
 
 ```bash
-./install.sh --download-cpu
+./install.sh --download-fp32
 test -r /dev/accel/accel0 && test -w /dev/accel/accel0
 ./scripts/build-xdna
 ```

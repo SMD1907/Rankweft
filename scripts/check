@@ -42,5 +42,6 @@ for file in install.sh native/aie/build run-model-hub run-npu-server scripts/{ch
     bash -n "$file"
 done
 MODEL_HUB_RUNTIME=uv MODEL_HUB_VENV="$UV_PROJECT_ENVIRONMENT" ./run-model-hub --check
-NPU_SERVICE=embeddings ./run-npu-server --check
+# CI has no AMD SDK. Check the isolated interpreter without loading a model.
+NPU_SERVICE=embeddings EMBEDDING_RUNTIME=isolated EMBEDDING_BACKEND=cpu ./run-npu-server --check
 "$bin/python" -m pytest -q --cov=hub_runtime --cov-report=term-missing --cov-fail-under=80

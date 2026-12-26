@@ -4,18 +4,33 @@
 
 ## Установка
 
-Установите [Git, uv и Visual C++ x64](install.md#windows), клонируйте репозиторий и откройте PowerShell в корне проекта. Установите [драйвер NVIDIA](https://www.nvidia.com/en-us/drivers/) с поддержкой актуальных библиотек CUDA 12.x и проверьте его командой `nvidia-smi`. Библиотеки CUDA и cuDNN ставятся вместе с [ONNX Runtime GPU](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html).
+В PowerShell установите [Git](https://git-scm.com/install/windows), [uv](https://docs.astral.sh/uv/getting-started/installation/) и [библиотеки Visual C++ x64](https://aka.ms/vc14/vc_redist.x64.exe).
+
+```powershell
+winget install -e --id Git.Git
+winget install -e --id astral-sh.uv
+winget install -e --id Microsoft.VCRedist.2015+.x64
+```
+
+Откройте новый PowerShell.
+
+```powershell
+git clone https://github.com/SMD1907/Rankweft.git "$HOME\Rankweft"
+Set-Location "$HOME\Rankweft"
+```
+
+Установите [драйвер NVIDIA](https://www.nvidia.com/en-us/drivers/) с поддержкой актуальных библиотек CUDA 12.x и проверьте его командой `nvidia-smi`. Библиотеки CUDA и cuDNN ставятся вместе с [ONNX Runtime GPU](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html).
 
 ```powershell
 uv venv --python 3.12 .venv-cuda
 $python = ".\.venv-cuda\Scripts\python.exe"
 uv pip install --python $python "onnxruntime-gpu[cuda,cudnn]==1.26.0" "transformers>=4.49,<5" "huggingface-hub>=0.34,<1" numpy onnx flask waitress sentencepiece
-& $python -m scripts.download_bge cpu
+& $python -m scripts.download_bge fp32
 & $python -m scripts.prepare_long_profiles --dynamic
 .\run-model-hub.cmd
 ```
 
-Аргумент `cpu` выбирает исходные веса FP32 для экспорта в CUDA. При наличии токенизатора, `bge-m3\onnx\model.onnx` и `model.onnx_data` пропустите загрузку. Экспорт создаёт `bge-m3\onnx\bge-m3-cls-dynamic.onnx` рядом с весами. В `.venv-cuda` оставляйте только сборку `onnxruntime-gpu`.
+Аргумент `fp32` выбирает исходные веса FP32 для экспорта в CUDA. При наличии токенизатора, `bge-m3\onnx\model.onnx` и `model.onnx_data` пропустите загрузку. Экспорт создаёт `bge-m3\onnx\bge-m3-cls-dynamic.onnx` рядом с весами. В `.venv-cuda` оставляйте только сборку `onnxruntime-gpu`.
 
 Лаунчер копирует [шаблон](../config/model-hub.windows.example.json) в `model-hub.windows.json` при первом запуске. Для другого файла используйте `.\run-model-hub.cmd путь.json`. Сервер слушает `127.0.0.1:8767`. Первый запрос загружает модель. Таймер выгрузки `embeddings.idle_seconds` равен 1800 секундам.
 

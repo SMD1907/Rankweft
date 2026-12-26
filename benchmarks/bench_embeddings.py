@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """HTTP benchmark for BGE-M3, without external Python dependencies.
 
-Run the CPU embeddings server and benchmark on port 8766.
-    NPU_SERVICE=embeddings EMBEDDING_BACKEND=cpu ./run-npu-server
+Run standalone AMD NPU embeddings and benchmark on port 8766.
+    NPU_SERVICE=embeddings ./run-npu-server
     python3 -m benchmarks.bench_embeddings --total 1024 --batch 32 --concurrency 4
 
 Measures full HTTP+tokenization+inference path. Uses distinct chunks to avoid
@@ -40,7 +40,7 @@ def health_check(url, timeout, *, allow_cold=False):
             raise RuntimeError(
                 f'{health_url} returned 404. This is not the BGE-M3 embeddings server. '
                 'Check whether this URL points to a systemd reranker. '
-                'Start embeddings separately: NPU_SERVICE=embeddings ./run-npu-server '
+                'Start NPU_SERVICE=embeddings ./run-npu-server '
                 'and benchmark port 8766.'
             ) from error
         if error.code == 503:

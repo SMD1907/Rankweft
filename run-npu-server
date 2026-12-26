@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
-# Reranker always uses AMD's original SDK environment; CPU embeddings default
-# to the isolated uv environment. Both services can coexist on different ports.
+# Both models use AMD's original SDK by default. Keep the optional CPU
+# interpreter isolated from the SDK's ONNX Runtime.
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 export PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}"
 mode="${NPU_SERVICE:-rerank}"
-backend="${EMBEDDING_BACKEND:-auto}"
-runtime="${EMBEDDING_RUNTIME:-isolated}"
+backend="${EMBEDDING_BACKEND:-}"
+runtime="${EMBEDDING_RUNTIME:-sdk}"
+if [[ "$mode" == embeddings && "$backend" == cpu ]]; then
+  runtime="${EMBEDDING_RUNTIME:-isolated}"
+fi
 case "$mode" in rerank|embeddings|both) ;; *) echo "Invalid NPU_SERVICE: $mode" >&2; exit 2 ;; esac
 if [[ "${1:-}" == '--help' ]]; then
   cat <<'HELP'
 Usage:
-  NPU_SERVICE=embeddings EMBEDDING_BACKEND=cpu ./run-npu-server
-    -> isolated .venv created by ./install.sh, port 8766
-  NPU_SERVICE=embeddings EMBEDDING_RUNTIME=sdk EMBEDDING_BACKEND=npu ./run-npu-server
+  NPU_SERVICE=embeddings ./run-npu-server
     -> existing AMD Ryzen AI SDK environment, port 8766
   NPU_SERVICE=rerank ./run-npu-server
     -> existing AMD Ryzen AI SDK environment, port 8765
-  NPU_SERVICE=both EMBEDDING_RUNTIME=sdk ./run-npu-server
+  NPU_SERVICE=both ./run-npu-server
     -> both models using existing SDK environment, port 8765
 
 Override NPU_PORT for a custom port. --check shows Python executable and providers.
@@ -31,9 +32,9 @@ if [[ "$mode" == embeddings && "$runtime" == isolated ]]; then
     exit 2
   fi
   venv="${EMBEDDING_VENV:-$root/.venv}"
-  if [[ "$backend" == auto ]]; then
+  if [[ -z "$backend" || "$backend" == auto ]]; then
     export EMBEDDING_BACKEND=cpu
-    echo '[run] Isolated uv runtime: EMBEDDING_BACKEND=auto -> cpu (no AMD SDK wheel)' >&2
+    echo '[run] Isolated uv runtime uses CPU embeddings (no AMD SDK wheel)' >&2
   fi
   if [[ "${RYZEN_AI_INSTALLATION_PATH:-}" == "$venv" ]]; then
     echo '[run] Refusing to reuse AMD SDK path as isolated embedding environment' >&2
@@ -47,10 +48,11 @@ else
     exit 2
   fi
   venv="${RYZEN_AI_INSTALLATION_PATH:-$HOME/opt/ryzenai-venv}"
+  export EMBEDDING_BACKEND="${backend:-npu}"
   sdk=1
 fi
 python="$venv/bin/python"
-[[ -x "$python" ]] || { echo "Missing environment $python; run ./install.sh for CPU embeddings" >&2; exit 1; }
+[[ -x "$python" ]] || { echo "Missing interpreter $python. Check EMBEDDING_RUNTIME and the environment path." >&2; exit 1; }
 export NPU_SERVICE="$mode"
 export NPU_PORT="${NPU_PORT:-$([[ "$mode" == embeddings ]] && echo 8766 || echo 8765)}"
 export NPU_MODEL_DIR="${NPU_MODEL_DIR:-$root/model}"

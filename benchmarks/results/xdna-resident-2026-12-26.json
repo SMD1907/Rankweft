@@ -584,6 +584,30 @@
         "seconds": 7.20660064,
         "vectors": 96,
         "warmup_vectors": 16
+      },
+      {
+        "batch": 16,
+        "cache_hits": 0,
+        "concurrency": 4,
+        "dispatch_ms_per_vector": 59.76952359,
+        "first_request_s": 7.16020775,
+        "full": 720,
+        "http_p50_ms": 3908.68382801,
+        "http_p95_ms": 4039.2538914,
+        "input_tokens": 737280,
+        "input_tokens_s": 16662.26476734,
+        "masked": 0,
+        "mixed": 0,
+        "plain576": 0,
+        "prepare_ms_per_vector": 1.10289835,
+        "profile": "bge-m3:cls1024",
+        "provider": "XRT AIE2P",
+        "requests": 45,
+        "resident_masked": 0,
+        "seconds": 44.24848664,
+        "vectors": 720,
+        "warmup_vectors": 16,
+        "note": "Repeat with the same profile and corpus, rebuilt Rust worker, MALLOC_ARENA_MAX=2, OPENBLAS_NUM_THREADS=1, OMP_NUM_THREADS=1, RAYON_NUM_THREADS=2."
       }
     ],
     "http_short_two_plan_control": [

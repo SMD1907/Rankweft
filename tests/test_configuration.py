@@ -1,5 +1,8 @@
 import json
+import os
+import subprocess
 import sys
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -13,6 +16,29 @@ def write_config(tmp_path, data):
     path = tmp_path / 'hub.json'
     path.write_text(json.dumps(data), encoding='utf-8')
     return path
+
+
+@pytest.mark.skipif(sys.platform != 'linux', reason='Linux launcher')
+@pytest.mark.parametrize(
+    ('options', 'expected'),
+    [
+        ({}, 'sdk'),
+        ({'EMBEDDING_BACKEND': 'cpu'}, 'isolated'),
+        ({'EMBEDDING_RUNTIME': 'isolated'}, 'isolated'),
+    ],
+)
+def test_embeddings_launcher_selects_interpreter_before_loading_models(tmp_path, options, expected):
+    env = {
+        'PATH': os.environ['PATH'],
+        'NPU_SERVICE': 'embeddings',
+        'RYZEN_AI_INSTALLATION_PATH': str(tmp_path / 'sdk'),
+        'EMBEDDING_VENV': str(tmp_path / 'isolated'),
+        **options,
+    }
+    launcher = Path(__file__).resolve().parents[1] / 'run-npu-server'
+    result = subprocess.run([launcher, '--check'], env=env, capture_output=True, text=True, check=False)
+    assert result.returncode == 1
+    assert str(tmp_path / expected / 'bin/python') in result.stderr
 
 
 def test_file_configures_remote_route_and_model_settings(tmp_path, monkeypatch):

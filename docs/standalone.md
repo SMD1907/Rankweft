@@ -1,8 +1,8 @@
-# Отдельные серверы BGE
+# Отдельные серверы BGE на NPU
 
 [Установка](install.md) · [Полный Hub](model-hub.md) · [HTTP API](api.md#самостоятельные-службы)
 
-Лаунчер `./run-npu-server` в Linux загружает модели до открытия порта. Адрес ограничен loopback. Для CPU используется `.venv`, для NPU — окружение Ryzen AI SDK. Режим задаёт `NPU_SERVICE`.
+Лаунчер `./run-npu-server` в Linux загружает модели до открытия порта. Адрес ограничен loopback. Для ускоренного `cls1024` используйте [Hub с XRT](xdna-resident.md). Режим задаёт `NPU_SERVICE`.
 
 | Режим | Порт | Что загружается |
 |---|---:|---|
@@ -12,18 +12,17 @@
 
 ## Запуск
 
-Для эмбеддингов на CPU скачайте динамический граф. Если веса уже есть в `bge-m3/onnx`, опустите `--download-cpu`.
-
-```bash
-./install.sh --download-cpu
-NPU_SERVICE=embeddings EMBEDDING_BACKEND=cpu ./run-npu-server
-```
-
-Для отдельного NPU-эмбеддера нужен статический граф AMD `bge-m3/bge-m3.onnx` с собственными весами. Для загрузки обоих вариантов сразу есть `--download-all`.
+По умолчанию сервер использует Ryzen AI SDK и требует NPU. Для отдельного эмбеддера скачайте статический граф AMD `bge-m3/bge-m3.onnx` с весами.
 
 ```bash
 ./install.sh --download-npu
-NPU_SERVICE=embeddings EMBEDDING_RUNTIME=sdk EMBEDDING_BACKEND=npu ./run-npu-server
+NPU_SERVICE=embeddings ./run-npu-server
+```
+
+Если уже подготовлен [статический профиль Hub](install.md#профили-и-запуск-hub), укажите его вместо скачивания второго графа.
+
+```bash
+EMBEDDING_NPU_GRAPH="$PWD/bge-m3/onnx/bge-m3-b1-s1024.onnx" NPU_SERVICE=embeddings ./run-npu-server
 ```
 
 Для ранкера подготовьте [веса и профиль 128](install.md#профили-и-запуск-hub). Запустите один из вариантов в отдельном терминале.
@@ -31,10 +30,10 @@ NPU_SERVICE=embeddings EMBEDDING_RUNTIME=sdk EMBEDDING_BACKEND=npu ./run-npu-ser
 ```bash
 NPU_SERVICE=rerank ./run-npu-server
 # Обе модели на NPU при наличии статического графа AMD
-NPU_SERVICE=both EMBEDDING_RUNTIME=sdk EMBEDDING_BACKEND=npu ./run-npu-server
+NPU_SERVICE=both ./run-npu-server
 ```
 
-`EMBEDDING_BACKEND=auto` в изолированной среде выбирает CPU. В SDK при загрузке он пробует доступный NPU-граф и может выбрать CPU при ошибке создания сессии. Для обязательного запуска на NPU задайте `npu`. При ошибке инференса готовой сессии автоматического повтора на другом устройстве нет. [Шаблон systemd для CPU](../config/systemd/rankweft-embeddings.service.example).
+В [шаблоне systemd](../config/systemd/rankweft-embeddings.service.example) задано `EMBEDDING_BACKEND=npu`. Если NPU не пройдёт проверку при прогреве, запуск завершится ошибкой. Переход на CPU при ошибке загрузки возможен только при явном выборе `EMBEDDING_BACKEND=auto`. При ошибке инференса готовой сессии запрос не повторяется на другом устройстве.
 
 ## Запросы к серверу эмбеддингов
 
@@ -47,11 +46,11 @@ curl -fsS "$url/v1/embeddings" -H 'Content-Type: application/json' \
 
 Ответ содержит нормализованный вектор из 1024 float32 на строку. По умолчанию это JSON-массив. Для `base64` декодируйте [4096 байт little-endian](api.md#проверить-длину-и-получить-вектор).
 
-Административные маршруты позволяют выгрузить эмбеддер и снова загрузить его в том же окружении. При заданном `MODEL_ADMIN_TOKEN` добавьте `Authorization: Bearer …`.
+Запрос `load` без поля `backend` сохраняет текущую модель. После выгрузки он использует настройки запуска. При заданном `MODEL_ADMIN_TOKEN` добавьте `Authorization: Bearer …`.
 
 ```bash
 curl -fsS -X POST "$url/admin/embeddings/unload"
-curl -fsS "$url/admin/embeddings/load" -H 'Content-Type: application/json' -d '{"backend":"cpu"}'
+curl -fsS "$url/admin/embeddings/load" -H 'Content-Type: application/json' -d '{"backend":"npu"}'
 ```
 
 ## Параметры
@@ -62,11 +61,8 @@ curl -fsS "$url/admin/embeddings/load" -H 'Content-Type: application/json' -d '{
 | `NPU_EMBEDDING_DIR` | `./bge-m3` | Токенизатор и ONNX |
 | `NPU_MODEL_DIR` | `./model` | Ранкер |
 | `EMBEDDING_NPU_GRAPH` | `./bge-m3/bge-m3.onnx` | Статический граф NPU |
-| `EMBEDDING_CPU_THREADS` | половина логических CPU, от 1 до 10 | Потоки ONNX Runtime |
-| `EMBEDDING_BATCH_SIZE` | 16 | Строк в динамическом пакете CPU. Физический пакет NPU равен 1 |
-| `EMBEDDING_BATCH_TOKENS` | 8192 | Бюджет токенов с заполнением |
 | `EMBEDDING_BATCH_WAIT_MS` | 3 | Ожидание группы, мс |
-| `EMBEDDING_MAX_TOKENS` | до 8192 | Лимит одного входа с учётом длины графа |
+| `EMBEDDING_MAX_TOKENS` | длина графа | Лимит одного входа с учётом служебных токенов |
 | `EMBEDDING_RAM_CACHE` | 1024 | Число векторов в памяти. Ноль отключает кэш |
 | `EMBEDDING_MAX_PENDING` | 4096 | Очередь уникальных строк. При переполнении HTTP 429 |
 | `EMBEDDING_MAX_REQUEST_INPUTS` | 1024 | Строк в запросе |
