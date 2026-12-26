@@ -17,6 +17,7 @@ Rankweft вырос из локального сервера `ragctl-npu`. Пр�
 
 - [ONNX Runtime](https://onnxruntime.ai/), [Transformers](https://github.com/huggingface/transformers), NumPy, Flask и Waitress устанавливаются отдельно. Версии для CPU и CI фиксирует [uv.lock](uv.lock).
 - [Ryzen AI Software](https://ryzenai.docs.amd.com/), XRT и AMD VitisAI нужны на хосте NPU. CUDA и cuDNN нужны на хосте NVIDIA.
+- Экспериментальный [режим XDNA2](docs/xdna.md) использует установленные у оператора Ryzen AI Dynamic Dispatch, OpsFusion, готовые ядра AMD и образ STX. Веса BGE-M3 преобразуются локально. Поставка Rankweft включает код Rust, адаптер к C++ API и экспортёр. Библиотеки SDK, образ NPU, упакованные константы и токенизатор в архив не входят.
 - [FastFlowLM](https://github.com/ROCm/FastFlowLM) управляет собственным каталогом моделей. Для Qwen3-VL и MiniCPM-OCR сверяйте выбранное издание и квантизацию в установленной версии FLM.
 - [PaddleOCR-VL-1.6](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.6) запускается через [vLLM](https://github.com/vllm-project/vllm) и ROCm.
 - Текстовые PDF обрабатывает `pdftotext` из Poppler. Для дополнительного сценария извлечения формул требуется установленный отдельно `ragctl` с Docling. Вопросы в бенчмарках относятся к конкретным редакциям документов. Сами PDF и пользовательские данные в поставку не входят.

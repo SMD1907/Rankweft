@@ -1,8 +1,13 @@
 """BGE-M3 profile discovery and backend construction."""
 
-from .bulk import model_dir
+import os
+from pathlib import Path
+
+from .bulk import ROOT, model_dir
 from .contracts import PROFILE_LENGTHS
 from .manager import ModelManager, ModelSpec
+
+XDNA_RUNNER = ROOT / 'build/xdna/target/release/rankweft-xdna'
 
 
 def cuda_graph(root, precision):
@@ -16,7 +21,12 @@ class EmbeddingHub(ModelManager):
     def __init__(self, root=None, factory=None, *, backend='npu', engine_settings=None, **kwargs):
         self.backend = backend
         self.engine_settings = engine_settings
+        self.xdna_profile = os.getenv('RANKWEFT_XDNA_PROFILE')
         super().__init__(root=root or model_dir(), factory=factory, **kwargs)
+
+    def _is_ready(self):
+        # Native workers can exit independently. A later request may load a fresh session.
+        return super()._is_ready() and getattr(self._engine, 'alive', True)
 
     def catalog(self):
         root = self.root
@@ -36,6 +46,27 @@ class EmbeddingHub(ModelManager):
                     graph.is_file() and (graph.parent / 'model.onnx_data').is_file(),
                 )
                 continue
+            if self.backend == 'npu' and length == 1024 and self.xdna_profile:
+                folder = Path(self.xdna_profile).expanduser().resolve()
+                available = (
+                    os.access(XDNA_RUNNER, os.X_OK)
+                    and (root / 'onnx/model.onnx_data').is_file()
+                    and all(
+                        (folder / f).is_file()
+                        for f in (
+                            'meta.json',
+                            'full.json',
+                            'weights.sha256',
+                            'offsets.txt',
+                            'tokenizer.json',
+                            'tokenizer-digests.json',
+                        )
+                    )
+                )
+                catalog[name] = ModelSpec(
+                    name, 'npu', 'xdna', str(folder / 'meta.json'), length, 1, available
+                )
+                continue
             graph = root / 'profiles' / f'bge-m3-b1-s{length}.onnx'
             if graph.is_file():
                 available = graph.with_suffix('.onnx.data').is_file() or graph.stat().st_size > 50_000_000
@@ -46,8 +77,11 @@ class EmbeddingHub(ModelManager):
         return catalog
 
     def _build(self, spec):
-        from .optimized import OptimizedBgeM3
+        if spec.engine == 'xdna':
+            from .xdna import XdnaBgeM3 as Engine
+        else:
+            from .optimized import OptimizedBgeM3 as Engine
 
-        return OptimizedBgeM3(
+        return Engine(
             self.root, spec.backend, graph=spec.graph, token_limit=spec.seq, settings=self.engine_settings
         )

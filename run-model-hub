@@ -3,7 +3,7 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 configured_runtime=""
-if [[ "${1:-}" != --quick-bge-* ]]; then
+if [[ "${1:-}" != --quick-bge-* && "${1:-}" != --bench-xdna ]]; then
   configured_runtime="$(python3 "$root/hub_runtime/configuration.py" "$@")"
 fi
 backend="${configured_runtime:-${MODEL_HUB_RUNTIME:-sdk}}"
@@ -21,6 +21,10 @@ if [[ "$backend" == sdk ]]; then
   export MODEL_HUB_ORIGINAL_LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}"
   source "$root/scripts/ryzen-env.sh"
   rankweft_ryzen_environment "$venv"
+fi
+if [[ "${1:-}" == '--bench-xdna' ]]; then
+  shift
+  exec "$python" -u -m benchmarks.bench_xdna "$@"
 fi
 if [[ "${1:-}" == '--quick-bge-2056' ]]; then
   shift

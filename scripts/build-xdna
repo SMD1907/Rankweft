@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Build the host binary locally. No SDK installation or model download.
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+cd "$root"
+sdk="${RYZEN_AI_INSTALLATION_PATH:-$HOME/opt/ryzenai-venv}"
+[[ -x "$sdk/bin/python" ]] || { echo "Missing Ryzen AI SDK at $sdk" >&2; exit 1; }
+export RYZEN_AI_INSTALLATION_PATH="$sdk"
+export CARGO_TARGET_DIR="$root/build/xdna/target"
+export RUSTFLAGS="${RUSTFLAGS:-} -C target-cpu=native"
+cargo build --manifest-path native/Cargo.toml --release --locked --offline --features amd
+if [[ "${1:-}" == --build-only && "$#" == 1 ]]; then exit 0; fi
+source "$root/scripts/ryzen-env.sh"
+rankweft_ryzen_environment "$sdk"
+exec "$sdk/bin/python" -m scripts.prepare_xdna "$@"

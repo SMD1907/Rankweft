@@ -2,7 +2,7 @@
 
 Features: dynamic ONNX batching, padding by length, cross-request micro-batching,
 backpressure, de-duplication/in-flight coalescing and a small RAM vector cache.
-The NPU backend is used only if Vitis AI allocation + execution are verified.
+Each NPU backend verifies actual device execution during warmup.
 """
 
 from __future__ import annotations
@@ -16,7 +16,6 @@ from concurrent.futures import Future
 from pathlib import Path
 
 import numpy as np
-from transformers import AutoTokenizer
 
 from .contracts import DIMENSIONS, MODEL, Busy, InputTooLong
 from .embedding_backends import _env_int, open_backend, option
@@ -43,7 +42,7 @@ def _key(text: str):
 
 
 class BgeM3:
-    """One ORT session, one batch worker; safe to call concurrently from HTTP threads."""
+    """One backend and one batch worker shared by concurrent HTTP requests."""
 
     default_tokens = 512
     max_static_batch = 32
@@ -52,7 +51,7 @@ class BgeM3:
         self.root = Path(root).expanduser().resolve()
         self.backend = backend
         print(f'[embeddings] loading tokenizer from {self.root}', flush=True)
-        self.tokenizer = AutoTokenizer.from_pretrained(str(self.root), local_files_only=True, use_fast=True)
+        self.tokenizer = self._load_tokenizer(graph)
         print('[embeddings] tokenizer ready', flush=True)
         self.tokenizer.padding_side = 'right'
         if self.tokenizer.pad_token_id != 1:
@@ -77,7 +76,7 @@ class BgeM3:
                         f'This profile requires {token_limit} tokens but '
                         f'EMBEDDING_MAX_TOKENS={configured}. Unset it.'
                     )
-        self.npu_assignment = None  # verified VitisAI operator placement for BGE-M3
+        self.npu_assignment = None
         self._cache = OrderedDict()  # digest -> (float32[1024], token_count)
         self._pending = {}  # digest -> Future[(vector, token_count)]
         self._jobs = deque()  # (digest, token IDs, Future)
@@ -85,19 +84,27 @@ class BgeM3:
         self._closing = False
         self._metrics = {'runs': 0, 'vectors': 0, 'batched_tokens': 0, 'compute_ms': 0.0, 'cache_hits': 0}
 
-        with open_backend(backend, self.root, graph, settings) as runtime:
+        self._start_backend(graph, token_limit, settings)
+        print(f'[embeddings] inference ready (backend={backend}, max_tokens={self.max_tokens})', flush=True)
+        self._worker = threading.Thread(target=self._serve_batches, name='bge-m3-batcher', daemon=True)
+        self._worker.start()
+
+    def _load_tokenizer(self, graph):
+        from transformers import AutoTokenizer
+
+        return AutoTokenizer.from_pretrained(str(self.root), local_files_only=True, use_fast=True)
+
+    def _start_backend(self, graph, token_limit, settings):
+        with open_backend(self.backend, self.root, graph, settings) as runtime:
             self.session = runtime.session
             self.model_file = runtime.graph
             self._configure_shape(token_limit)
             ids = (
                 [0, 42, 2]
-                if backend == 'npu'
+                if self.backend == 'npu'
                 else self.tokenizer.encode('Проверка BGE-M3', add_special_tokens=True)
             )
             self.providers, self.npu_assignment = runtime.warmup(lambda: self._run_batch([ids]))
-        print(f'[embeddings] inference ready (backend={backend}, max_tokens={self.max_tokens})', flush=True)
-        self._worker = threading.Thread(target=self._serve_batches, name='bge-m3-batcher', daemon=True)
-        self._worker.start()
 
     def _configure_shape(self, token_limit):
         self.inputs = self.session.get_inputs()

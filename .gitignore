@@ -19,6 +19,8 @@ model/onnx/
 .coverage*
 htmlcov/
 build/
+/native/target/
+*.const
 dist/
 *.egg-info/
 .env

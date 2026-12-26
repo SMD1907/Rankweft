@@ -1,0 +1,12 @@
+{
+  "server": {
+    "runtime": "sdk",
+    "host": "127.0.0.1",
+    "port": 8877,
+    "admin_token": null
+  },
+  "embeddings": {"backend": "npu", "ram_cache": 0},
+  "remote_embeddings": {"url": null},
+  "reranker": {"url": null},
+  "models": {}
+}

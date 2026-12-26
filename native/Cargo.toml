@@ -1,0 +1,19 @@
+[package]
+name = "rankweft-xdna"
+version = "0.1.0"
+license = "Apache-2.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[features]
+amd = []
+
+[[bin]]
+name = "rankweft-xdna"
+path = "src/main.rs"
+required-features = ["amd"]
+
+[profile.release]
+codegen-units = 1
+lto = "thin"

@@ -45,7 +45,7 @@ def collect(root, *, tracked=False):
                 part.startswith(('.env', '.venv')) or part in ('model', 'bge-m3', '.git') for part in parts
             )
             or path.suffix.lower()
-            in {'.pdf', '.pem', '.key', '.onnx', '.onnx_data', '.gguf', '.safetensors', '.rai'}
+            in {'.pdf', '.pem', '.key', '.onnx', '.onnx_data', '.gguf', '.safetensors', '.rai', '.const'}
         ):
             raise ValueError(f'Invalid public path: {name}')
         data = path.read_bytes()

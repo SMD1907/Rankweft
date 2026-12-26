@@ -61,7 +61,7 @@ def embed_lib(tmp_path, monkeypatch):
     from hub_runtime import embedding_backends, embeddings
     from hub_runtime import standalone_embeddings as module
 
-    monkeypatch.setattr(embeddings.AutoTokenizer, 'from_pretrained', lambda *a, **k: FakeTokenizer())
+    monkeypatch.setattr(embeddings.BgeM3, '_load_tokenizer', lambda *a, **k: FakeTokenizer())
     monkeypatch.setattr(
         embedding_backends, 'open_session', lambda model, cache, **kw: (FakeSession(static=True), None)
     )

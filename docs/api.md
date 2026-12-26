@@ -49,6 +49,8 @@ def unpack(row):
 
 Для загруженной сессии health возвращает `status=ok`, `contract=bge-m3-cls-l2-v1`, `variant`, `dimensions`, `max_tokens`, `backend`, `location`, `providers` и `state`. Если сессии нет, ответ обычно 503. В режиме CUDA проверка `?accept_cold=1&model=bge-m3:cls1024` может вернуть 200 для имеющегося профиля с `state=idle` или `loading` и пустым `providers`. Модель при этом не загружается. Для контроля выполнения запросите health повторно после инференса.
 
+Для [ускоренного локального профиля](xdna.md) `providers` содержит `AMD Dynamic Dispatch`, `precision` равен `BF16/BFP16`. Поле `npu_assignment.unit` обозначает операции энкодера. В `GET /api/status` объект `model_status.xdna` показывает количество вычислений `full` и `masked` с начала сессии, суммарные времена подготовки входов `prepare_ms` и выполнения SDK `dispatch_ms` в миллисекундах. Эти счётчики не включают внутренний прогрев. `batched_tokens` включает заполнение физических тензоров. Входные токены считайте по `usage.prompt_tokens`.
+
 ## Ранжирование
 
 ```bash

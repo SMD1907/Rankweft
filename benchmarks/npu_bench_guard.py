@@ -22,7 +22,7 @@ if not os.access('/dev/accel/accel0', os.R_OK | os.W_OK):
 if available() < 4:
     sys.exit('Доступно менее 4 ГиБ ОЗУ.')
 mode, *arguments = sys.argv[1:]
-if mode not in ('--quick-bge-512', '--quick-bge-2056'):
+if mode not in ('--quick-bge-512', '--quick-bge-2056', '--bench-xdna'):
     sys.exit('Unknown benchmark')
 long_profile = mode == '--quick-bge-2056'
 with tempfile.TemporaryDirectory(prefix='ragctl-npu-bench-') as tmp:
@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(prefix='ragctl-npu-bench-') as tmp:
     if long_profile:
         env['RAGCTL_BENCH_READY'] = str(ready)
     started = time.monotonic()
-    deadline = started + (900 if long_profile else 180)
+    deadline = started + (900 if long_profile or mode == '--bench-xdna' else 180)
     next_message = started + 10
     phase = 'загрузка, компиляция и прогрев' if long_profile else 'тест'
     stage = None

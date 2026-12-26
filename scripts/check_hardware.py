@@ -13,10 +13,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-from hub_runtime.bulk import ROOT, model_dir
+from hub_runtime.bulk import ROOT
 from hub_runtime.contracts import DIMENSIONS, RANK_MODEL
 
 VITIS = 'VitisAIExecutionProvider'
+LOCAL_CONFIG = ROOT / 'config/local-npu.json'
 
 
 def require(condition, message):
@@ -30,7 +31,7 @@ def available_memory():
 
 
 @contextmanager
-def server(config=None):
+def server(config=None, *, own_group=True):
     require(available_memory() >= 4, 'Less than 4 GiB available')
     with socket.create_server(('127.0.0.1', 0)) as bound:
         port = bound.getsockname()[1]
@@ -49,7 +50,7 @@ def server(config=None):
     )
     with tempfile.TemporaryFile() as log:
         proc = subprocess.Popen(
-            command, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
+            command, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=own_group
         )
         try:
 
@@ -81,11 +82,12 @@ def server(config=None):
             raise
         finally:
             if proc.poll() is None:
-                os.killpg(proc.pid, signal.SIGTERM)
+                terminate = os.killpg if own_group else os.kill
+                terminate(proc.pid, signal.SIGTERM)
                 try:
                     proc.wait(timeout=10)
                 except subprocess.TimeoutExpired:
-                    os.killpg(proc.pid, signal.SIGKILL)
+                    terminate(proc.pid, signal.SIGKILL)
                     proc.wait()
 
 
@@ -111,40 +113,33 @@ def main():
     parser.add_argument('--profile', choices=('bge-m3:cls512', 'bge-m3:cls1024'), default='bge-m3:cls1024')
     args = parser.parse_args()
     require(os.access('/dev/accel/accel0', os.R_OK | os.W_OK), 'NPU is not accessible')
-    config = {
-        'server': {'runtime': 'sdk', 'admin_token': None},
-        'embeddings': {'model_dir': str(model_dir()), 'ram_cache': 0},
-        'remote_embeddings': {'url': None},
-        'reranker': {'url': None},
-        'models': {},
-    }
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / 'smoke.json'
-        path.write_text(json.dumps(config))
-        with server(path) as call:
-            require(not call('/api/status')['loaded'], 'Expected cold startup')
-            result = call('/v1/embeddings', {'model': args.profile, 'input': 'Проверка поиска'})
-            vector = result['data'][0]['embedding']
-            health = call('/v1/embeddings/health')
-            require(len(vector) == DIMENSIONS and abs(math.hypot(*vector) - 1) < 1e-4, 'Invalid embedding')
-            require(
-                health['variant'] == result['variant'] == args.profile
-                and health['location'] == 'local'
-                and VITIS in health['providers']
-                and health['npu_assignment']['npu'] > 0,
-                'Missing NPU evidence',
-            )
-            print(args.profile, health['npu_assignment'], 'OK', flush=True)
-            require(
-                call('/api/unload', {'model': args.profile, 'wait': True})['state'] == 'unloaded',
-                'Unload failed',
-            )
-            scores = check_rank(call)
-            print('Hub rerank OK', flush=True)
-        with server() as call:
-            standalone = check_rank(call)
-            require(all(abs(scores[i] - standalone[i]) < 1e-4 for i in scores), 'Inconsistent scores')
-            print('Standalone rerank OK', flush=True)
+    provider = VITIS
+    if args.profile == 'bge-m3:cls1024' and os.environ.get('RANKWEFT_XDNA_PROFILE'):
+        provider = 'AMD Dynamic Dispatch'
+    with server(LOCAL_CONFIG) as call:
+        require(not call('/api/status')['loaded'], 'Expected cold startup')
+        result = call('/v1/embeddings', {'model': args.profile, 'input': 'Проверка поиска'})
+        vector = result['data'][0]['embedding']
+        health = call('/v1/embeddings/health')
+        require(len(vector) == DIMENSIONS and abs(math.hypot(*vector) - 1) < 1e-4, 'Invalid embedding')
+        require(
+            health['variant'] == result['variant'] == args.profile
+            and health['location'] == 'local'
+            and provider in health['providers']
+            and health['npu_assignment']['npu'] > 0,
+            'Missing NPU evidence',
+        )
+        print(args.profile, provider, health['npu_assignment'], 'OK', flush=True)
+        require(
+            call('/api/unload', {'model': args.profile, 'wait': True})['state'] == 'unloaded',
+            'Unload failed',
+        )
+        scores = check_rank(call)
+        print('Hub rerank OK', flush=True)
+    with server() as call:
+        standalone = check_rank(call)
+        require(all(abs(scores[i] - standalone[i]) < 1e-4 for i in scores), 'Inconsistent scores')
+        print('Standalone rerank OK', flush=True)
 
 
 if __name__ == '__main__':
