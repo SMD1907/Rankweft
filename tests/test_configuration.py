@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -39,6 +40,30 @@ def test_embeddings_launcher_selects_interpreter_before_loading_models(tmp_path,
     result = subprocess.run([launcher, '--check'], env=env, capture_output=True, text=True, check=False)
     assert result.returncode == 1
     assert str(tmp_path / expected / 'bin/python') in result.stderr
+
+
+@pytest.mark.skipif(sys.platform != 'linux', reason='Linux launcher')
+@pytest.mark.parametrize('resident', [False, True])
+def test_local_npu_launcher_uses_the_installed_profile(tmp_path, resident):
+    root = tmp_path / 'local hub'
+    (root / 'scripts').mkdir(parents=True)
+    source = Path(__file__).resolve().parents[1] / 'scripts/run-local-npu.sh'
+    launcher = shutil.copy(source, root / 'scripts')
+    profile = root / 'build/next'
+    if resident:
+        (profile / 'resident').mkdir(parents=True)
+    hub = root / 'run-model-hub'
+    hub.write_text(
+        '#!/bin/bash\n'
+        'printf "%s\\n" "$PWD" "$@" "${RANKWEFT_XDNA_PROFILE-}" "${RANKWEFT_XDNA_RESIDENT-}"\n'
+        'exit 42\n'
+    )
+    hub.chmod(0o755)
+    env = {'PATH': os.environ['PATH'], 'RANKWEFT_XDNA_PROFILE': 'old', 'RANKWEFT_XDNA_RESIDENT': 'old'}
+    result = subprocess.run([launcher], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert result.returncode == 42, result.stderr
+    expected = [str(profile), str(profile / 'resident')] if resident else ['', '']
+    assert result.stdout.splitlines() == [str(root), '--config', 'config/local-npu.json', *expected]
 
 
 def test_file_configures_remote_route_and_model_settings(tmp_path, monkeypatch):

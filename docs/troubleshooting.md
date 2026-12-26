@@ -2,13 +2,25 @@
 
 ## Работает ли сервер
 
+После установки из README проверьте локальный сервер на `8877`.
+
+```bash
+curl -fsS http://127.0.0.1:8877/api/version
+systemctl --user status rankweft-npu.service --no-pager
+journalctl --user -u rankweft-npu.service -n 50 --no-pager
+```
+
+При ошибке `Cannot bind 127.0.0.1:8877` проверьте `ss -ltnp 'sport = :8877'`. Если порт занят сервером из шага 6, нажмите `Ctrl+C` в его терминале и выполните `systemctl --user restart rankweft-npu.service`.
+
+Для запуска с `model-hub.json` на стандартном порту `8767` используйте следующие команды.
+
 ```bash
 ./run-model-hub --check
 curl -fsS http://127.0.0.1:8767/api/status
 journalctl --user -u rankweft.service -n 100 --no-pager
 ```
 
-Порт по умолчанию — 8767. В инструкциях установки используется `config/local-npu.json` с портом 8877. Hub стартует с выгруженными моделями. Health
+Hub стартует с выгруженными моделями. Health
 конкретной модели становится готовым после первого запроса или ручной
 загрузки. Для фоновой загрузки `POST /api/load` возвращает ID задания.
 Ошибка видна в `GET /api/jobs/ID`, `/api/show` и журнале службы.

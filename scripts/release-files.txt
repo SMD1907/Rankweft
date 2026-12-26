@@ -28,6 +28,7 @@ config/local-npu.json
 config/model-hub.example.json
 config/model-hub.windows.example.json
 config/systemd/rankweft-embeddings.service.example
+config/systemd/rankweft-npu.service
 config/systemd/rankweft.service.example
 docs/api.md
 docs/architecture.md
@@ -122,6 +123,7 @@ scripts/prepare_long_profiles.py
 scripts/prepare_reranker.py
 scripts/prepare_xdna.py
 scripts/release-files.txt
+scripts/run-local-npu.sh
 scripts/ryzen-env.sh
 scripts/source_release.py
 scripts/xdna_graph.py

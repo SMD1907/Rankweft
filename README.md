@@ -1,24 +1,60 @@
 # Rankweft
 
-Поиск по тексту на NPU. BGE-M3 находит похожие фрагменты, ранкер сортирует их по релевантности запросу.
+Rankweft — локальный HTTP-сервер для смыслового поиска на **NPU AMD Ryzen AI (XDNA2)**.
 
-Нужны AMD Ryzen AI с NPU XDNA2, интернет, `sudo` и около 50 ГБ свободного места. Включите NPU в BIOS, откройте терминал и введите `bash`.
+## Возможности
 
-## 1. Установите драйвер и программы
+- **BGE-M3** превращает запросы и тексты до 1024 токенов в векторы из 1024 чисел. Ранкер сортирует результаты по релевантности.
+- **18 410 входных токенов/с** в тесте на Ryzen AI 9 365. NPU выполнил все 24 блока энкодера через XRT AIE2P. Замер по HTTP после прогрева, без кэша, по 1024 токена на текст.
+- **Локальный API** для эмбеддингов (`/v1/embeddings`, `/api/embed`) и ранжирования (`/v1/rerank`). В этой конфигурации тексты остаются на компьютере.
+- **Автозапуск через systemd.** Модели загружаются по первому запросу и выгружаются через 5 минут простоя.
+- **Генерация текста и OCR.** Для этих функций установите FastFlowLM отдельно.
 
-Выполните команды **только для своей системы**. С шага 2 они общие. При ошибке остановитесь и повторите неудачную команду после исправления.
+## Установка на Linux
 
-### CachyOS и Arch Linux
+Для чистой системы нужны интернет, `sudo` и около 50 ГБ свободного места. Включите NPU в BIOS. Откройте терминал, введите `bash` и выполняйте команды в одном окне. При ошибке установки исправьте причину и повторите неудачную команду.
+
+### 1. Проверьте драйвер и программы
+
+Эти команды ничего не устанавливают.
 
 ```bash
-sudo pacman -S --needed base-devel git git-lfs curl ca-certificates python uv rust \
-  cmake ninja pkgconf boost openssl protobuf rapidjson json-c ncurses libdrm \
-  elfutils opencl-headers ocl-icd pybind11 pciutils binutils patchelf zip unzip \
-  linux-api-headers linux-firmware-amd
-uv python install 3.12
+source /etc/os-release
+echo "$PRETTY_NAME, ядро $(uname -r)"
+export PATH="$HOME/.local/bin:$PATH"
+uv --version 2>/dev/null || echo 'Нет uv'
+uv python find 3.12 --no-python-downloads 2>/dev/null || python3.12 --version 2>/dev/null || echo 'Нет Python 3.12'
+if [[ -f /opt/xilinx/xrt/setup.sh ]]; then source /opt/xilinx/xrt/setup.sh >/dev/null; fi
+if command -v xrt-smi >/dev/null; then xrt-smi examine; else echo 'XRT не найден'; fi
+ls -l /dev/accel/accel0 2>/dev/null || echo 'Устройство NPU не найдено'
+test -r /dev/accel/accel0 && test -w /dev/accel/accel0 && echo 'Доступ к NPU есть'
 ```
 
-Соберите XRT 2.27 и плагин. Если `xrt-smi examine` уже показывает XRT 2.27.0 и `NPU Strix`, переходите к шагу 2.
+- Если `Device(s) Present` показывает NPU с архитектурой `aie2p`, драйвер работает. На Arch для быстрого профиля нужна XRT 2.27.0.
+- Если `accel0` есть, но нет доступа, сначала исправьте права на шаге 2 и повторите проверку.
+- Если `xrt-smi` сообщает `error while loading shared libraries`, проверьте `ldd /opt/xilinx/xrt/bin/unwrapped/xrt-smi | grep 'not found'`. Восстановите недостающие библиотеки и повторите проверку.
+
+Выполните блоки **только для своей системы**. С шага 2 команды общие.
+
+#### CachyOS и Arch Linux
+
+Проверьте, каких пакетов не хватает.
+
+```bash
+mapfile -t missing < <(pacman -T base-devel git git-lfs curl ca-certificates python uv rust \
+  cmake ninja pkgconf boost openssl protobuf rapidjson json-c ncurses libdrm elfutils \
+  opencl-headers ocl-icd pybind11 pciutils binutils patchelf zip unzip linux-api-headers linux-firmware-amd)
+echo "Не хватает пакетов — ${#missing[@]}  ${missing[*]}"
+```
+
+Установите только недостающее.
+
+```bash
+if (( ${#missing[@]} )); then sudo pacman -S --needed "${missing[@]}"; fi
+uv python find 3.12 --no-python-downloads || uv python install 3.12
+```
+
+**Если XRT 2.27.0 уже видит NPU, переходите к шагу 2.** Иначе соберите XRT и плагин.
 
 ```bash
 (
@@ -48,16 +84,32 @@ uv python install 3.12
 )
 ```
 
-### Ubuntu 24.04
+#### Ubuntu 24.04
 
-Проверьте версию ядра командой `uname -r`. Если она ниже 6.10, выполните `sudo apt update && sudo apt install linux-generic-hwe-24.04` и перезагрузитесь.
+Если версия ядра ниже 6.10, выполните `sudo apt update && sudo apt install linux-generic-hwe-24.04`, перезагрузитесь и повторите проверку с начала шага 1.
+
+Проверьте, каких пакетов не хватает.
 
 ```bash
-sudo apt update
-sudo apt install -y git curl ca-certificates unzip zip patch python3.12 python3.12-venv \
-  dkms "linux-headers-$(uname -r)" linux-firmware linux-libc-dev \
-  libboost-filesystem1.74.0 libgomp1 libstdc++6
-curl -LsSf https://astral.sh/uv/0.14.0/install.sh | sh
+missing=()
+for pkg in git curl ca-certificates unzip zip patch python3 python3.12 python3.12-venv \
+  dkms "linux-headers-$(uname -r)" linux-firmware linux-libc-dev libboost-filesystem1.74.0 libgomp1 libstdc++6
+do
+  [[ $(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null) == installed ]] || missing+=("$pkg")
+done
+echo "Не хватает пакетов — ${#missing[@]}  ${missing[*]}"
+```
+
+Установите только недостающее.
+
+```bash
+if (( ${#missing[@]} )); then sudo apt update && sudo apt install -y "${missing[@]}"; fi
+if ! command -v uv >/dev/null; then curl -LsSf https://astral.sh/uv/0.14.0/install.sh | sh; fi
+```
+
+**Если XRT уже видит NPU, переходите к шагу 2.** Иначе установите драйвер AMD.
+
+```bash
 mkdir -p "$HOME/amd/drivers"
 cd "$HOME/amd/drivers"
 curl -fLO https://download.amd.com/opendownload/RyzenAI/1.9.0/RAI_1.9_Linux_NPU_XRT.zip
@@ -65,54 +117,71 @@ unzip -o RAI_1.9_Linux_NPU_XRT.zip
 sudo apt install ./xrt_*-base.deb ./xrt_*-base-dev.deb ./xrt_*-npu.deb ./xrt_plugin.*-amdxdna.deb
 ```
 
-## 2. Проверьте NPU
+### 2. Проверьте доступ к NPU
 
-Перезагрузите компьютер. Откройте терминал и снова введите `bash`.
+После установки драйвера перезагрузитесь и снова откройте `bash`. Если драйвер уже работал и вы видели `Доступ к NPU есть`, переходите к шагу 3.
 
 ```bash
-source /opt/xilinx/xrt/setup.sh
+source /opt/xilinx/xrt/setup.sh >/dev/null
 xrt-smi examine
 ls -l /dev/accel/accel0
 test -r /dev/accel/accel0 && test -w /dev/accel/accel0 && echo 'NPU OK'
 ```
 
-Продолжайте после `NPU OK`. Если `accel0` нет, проверьте NPU в BIOS и драйвер. Если файл принадлежит группе `render`, а доступа нет, выполните `sudo usermod -aG render "$USER"`, выйдите из системы и войдите снова.
+Продолжайте, когда `xrt-smi` видит NPU и есть строка `NPU OK`. Если `accel0` нет, проверьте NPU в BIOS и драйвер. Если файл принадлежит группе `render`, а доступа нет, выполните `sudo usermod -aG render "$USER"`, выйдите из системы и войдите снова.
 
-## 3. Установите Ryzen AI SDK
-
-Архив занимает около 13 ГБ. Флаг `-a yes` принимает лицензию AMD. Запускайте установщик, если согласны с условиями.
+### 3. Проверьте Ryzen AI SDK
 
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
+sdk="$HOME/opt/ryzenai-venv"
+if [[ -x "$sdk/bin/python" ]]; then
+  uv pip list --python "$sdk/bin/python" | grep -Ei '^(onnxruntime-providers-ryzenai|flask|waitress) '
+else
+  echo 'SDK не найден'
+fi
+```
+
+Если в списке есть `onnxruntime-providers-ryzenai 1.9.0`, **пропустите скачивание SDK**. Если версия другая или проверка завершилась ошибкой, не устанавливайте SDK поверх существующего окружения.
+
+Если SDK отсутствует, скачайте архив (около 13 ГБ). Флаг `-a yes` принимает лицензию AMD. Запускайте установщик, если согласны с условиями.
+
+```bash
 export PATH="$(dirname "$(realpath "$(uv python find 3.12)")"):$PATH"
 mkdir -p "$HOME/amd/sdk" "$HOME/opt"
 cd "$HOME/amd/sdk"
 curl -fL --retry 3 -C - -O https://download.amd.com/opendownload/RyzenAI/1.9.0/ryzen_ai-1.9.0.tgz
 tar -xzf ryzen_ai-1.9.0.tgz
 bash ./install_ryzen_ai.sh -a yes -p "$HOME/opt/ryzenai-venv"
+```
+
+Если в списке уже есть `flask 3.x` и `waitress 3.x`, переходите к шагу 4. Иначе установите их.
+
+```bash
 uv pip install --python "$HOME/opt/ryzenai-venv/bin/python" 'flask>=3,<4' 'waitress>=3,<4'
 ```
 
-## 4. Скачайте Rankweft и обе модели
+### 4. Скачайте Rankweft и обе модели
 
 ```bash
-git clone https://github.com/SMD1907/Rankweft.git "$HOME/opt/rankweft"
+test -d "$HOME/opt/rankweft" || git clone https://github.com/SMD1907/Rankweft.git "$HOME/opt/rankweft"
 cd "$HOME/opt/rankweft"
 if [[ -f /etc/arch-release && ! -e /usr/lib/libncurses.so.6 && -e /usr/lib/libncursesw.so.6 ]]; then
   mkdir -p "$HOME/opt/ryzenai-compat/lib"
-  ln -s /usr/lib/libncursesw.so.6 "$HOME/opt/ryzenai-compat/lib/libncurses.so.6"
+  compat="$HOME/opt/ryzenai-compat/lib/libncurses.so.6"
+  test -e "$compat" || ln -s /usr/lib/libncursesw.so.6 "$compat"
 fi
 ./run-model-hub --check
 ```
 
-Когда увидите `VitisAIExecutionProvider`, скачайте BGE-M3 и ранкер (около 4,6 ГБ).
+Когда увидите `VitisAIExecutionProvider`, скачайте BGE-M3 и ранкер (около 4,6 ГБ). Если ранкер уже скачан, уберите `--download`.
 
 ```bash
 ./install.sh --download-fp32
 .venv/bin/python -m scripts.prepare_reranker --download
 ```
 
-## 5. Подготовьте модель для NPU
+### 5. Подготовьте модель для NPU
 
 Выполните блок один раз. Он автоматически выберет XRT AIE2P для совместимого Strix Point на CachyOS и Arch. В остальных случаях он подготовит VitisAI.
 
@@ -140,22 +209,15 @@ fi
 
 Дождитесь `XRT AIE2P OK` или `VitisAI OK`. После сборки оставьте проект в `~/opt/rankweft`.
 
-## 6. Запустите сервер
-
-**После перезагрузки нужен только этот шаг.** Выполняйте в Bash.
+### 6. Запустите сервер
 
 ```bash
-cd "$HOME/opt/rankweft"
-if [[ -d build/next/resident ]]; then
-  export RANKWEFT_XDNA_PROFILE="$PWD/build/next"
-  export RANKWEFT_XDNA_RESIDENT="$RANKWEFT_XDNA_PROFILE/resident"
-fi
-./run-model-hub --config config/local-npu.json
+"$HOME/opt/rankweft/scripts/run-local-npu.sh"
 ```
 
-Оставьте окно открытым. Должна появиться строка `API listening on http://127.0.0.1:8877`.
+Дождитесь `API listening on http://127.0.0.1:8877`. Оставьте окно открытым до конца проверки.
 
-## 7. Проверьте поиск
+### 7. Проверьте поиск
 
 Откройте **второй терминал**. Первый поиск может занять несколько минут.
 
@@ -169,9 +231,28 @@ print("NPU OK" if h["location"] == "local" and h["npu_assignment"]["npu"] > 0 el
 '
 ```
 
-**Готово**, если видите результаты с `relevance_score` и строку `NPU OK`. Для остановки нажмите `Ctrl+C` в первом окне.
+**Поиск работает**, если видите результаты с `relevance_score` и строку `NPU OK`.
 
-В тесте на Ryzen AI 9 365 с XRT AIE2P сервер обработал до **18 410 входных токенов/с** на текстах по 1024 токена.
+### 8. Запустите сервер в фоне через systemd
+
+В первом окне нажмите **Ctrl+C**, чтобы освободить порт `8877`. Для автозапуска выполните команды без `sudo`.
+
+```bash
+systemctl --user enable --now "$HOME/opt/rankweft/config/systemd/rankweft-npu.service"
+systemctl --user is-active rankweft-npu.service
+curl -fs --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8877/api/version || echo 'Проверьте журнал службы'
+```
+
+Должны появиться `active` и ответ с `"product":"Rankweft"`. Теперь терминал можно закрыть. Сервер запустится сам при следующем входе. Шаг 6 больше не нужен.
+
+| Действие | Команда |
+|---|---|
+| Проверить состояние | `systemctl --user status rankweft-npu.service` |
+| Посмотреть ошибки | `journalctl --user -u rankweft-npu.service -n 50 --no-pager` |
+| Перезапустить после исправления | `systemctl --user restart rankweft-npu.service` |
+| Остановить и отключить автозапуск | `systemctl --user disable --now rankweft-npu.service` |
+
+Для работы **до входа в систему и после выхода** выполните `sudo loginctl enable-linger "$USER"`. Это касается всех пользовательских служб. Отмена — `sudo loginctl disable-linger "$USER"`.
 
 ---
 

@@ -22,18 +22,33 @@ NPU OK
 
 ## 2. Установите программы
 
+Проверьте, каких пакетов не хватает.
+
 ```bash
-sudo pacman -S --needed base-devel git git-lfs curl ca-certificates python uv rust \
-  cmake ninja pkgconf boost openssl protobuf rapidjson json-c ncurses libdrm \
-  elfutils opencl-headers ocl-icd pybind11 pciutils binutils patchelf zip unzip linux-api-headers
-mkdir -p "$HOME/opt"
+mapfile -t missing < <(pacman -T base-devel git git-lfs curl ca-certificates python uv rust \
+  cmake ninja pkgconf boost openssl protobuf rapidjson json-c ncurses libdrm elfutils \
+  opencl-headers ocl-icd pybind11 pciutils binutils patchelf zip unzip linux-api-headers linux-firmware-amd)
+echo "Не хватает пакетов — ${#missing[@]}  ${missing[*]}"
+```
+
+Установите только недостающее.
+
+```bash
+if (( ${#missing[@]} )); then sudo pacman -S --needed "${missing[@]}"; fi
+uv python find 3.12 --no-python-downloads || uv python install 3.12
 ```
 
 ## 3. Установите XRT 2.27
 
+```bash
+if [[ -f /opt/xilinx/xrt/setup.sh ]]; then source /opt/xilinx/xrt/setup.sh >/dev/null; fi
+if command -v xrt-smi >/dev/null; then xrt-smi examine; else echo 'XRT не найден'; fi
+```
+
 Если `xrt-smi examine` уже показывает XRT 2.27.0 и `NPU Strix`, переходите к шагу 4. Для чистой системы соберите [драйвер AMD](https://github.com/amd/xdna-driver) и XRT.
 
 ```bash
+mkdir -p "$HOME/opt"
 cd "$HOME/opt"
 git clone https://github.com/amd/xdna-driver.git
 cd xdna-driver
@@ -56,7 +71,8 @@ cd "$HOME/opt/xdna-driver/build"
 cd arch
 curl -fLo PKGBUILD-xrt-plugin https://raw.githubusercontent.com/craigchandler/ryzen-ai-arch/5eb7e6cf20aefedd8b2cd59030d45e0b39aea6d2/pkgbuild/PKGBUILD-xrt-plugin-amdxdna-intree
 sed -i 's/^pkgver=.*/pkgver=2.27.0/' PKGBUILD-xrt-plugin
-makepkg -Csi -p PKGBUILD-xrt-plugin
+echo '937646e3e17a82f8e1d628bb5450b56c5a1dc6e87d79eddec673fe325bd02d89  PKGBUILD-xrt-plugin' | sha256sum --check &&
+  makepkg -Csi -p PKGBUILD-xrt-plugin
 source /opt/xilinx/xrt/setup.sh
 xrt-smi examine
 ```
@@ -66,7 +82,18 @@ xrt-smi examine
 ## 4. Установите Python 3.12 и Ryzen AI SDK
 
 ```bash
-uv python install 3.12
+export PATH="$HOME/.local/bin:$PATH"
+sdk="$HOME/opt/ryzenai-venv"
+if [[ -x "$sdk/bin/python" ]]; then
+  uv pip list --python "$sdk/bin/python" | grep -Ei '^(onnxruntime-providers-ryzenai|flask|waitress) '
+else
+  echo 'SDK не найден'
+fi
+```
+
+Если в списке есть `onnxruntime-providers-ryzenai 1.9.0`, **пропустите скачивание SDK**. Если версия другая или проверка завершилась ошибкой, не устанавливайте SDK поверх существующего окружения.
+
+```bash
 export PATH="$(dirname "$(realpath "$(uv python find 3.12)")"):$PATH"
 python3.12 --version
 ```
@@ -79,6 +106,11 @@ cd "$HOME/amd/sdk"
 curl -fL --retry 3 -C - -O https://download.amd.com/opendownload/RyzenAI/1.9.0/ryzen_ai-1.9.0.tgz
 tar -xzf ryzen_ai-1.9.0.tgz
 bash ./install_ryzen_ai.sh -a yes -p "$HOME/opt/ryzenai-venv"
+```
+
+Если в списке уже есть `flask 3.x` и `waitress 3.x`, переходите к шагу 5. Иначе установите их.
+
+```bash
 uv pip install --python "$HOME/opt/ryzenai-venv/bin/python" 'flask>=3,<4' 'waitress>=3,<4'
 ```
 
@@ -116,10 +148,7 @@ test -e bge-m3/bulk-defaults.json || echo '{"model":"bge-m3:cls1024"}' > bge-m3/
 ## 7. Запустите сервер
 
 ```bash
-cd "$HOME/opt/rankweft"
-export RANKWEFT_XDNA_PROFILE="$PWD/build/next"
-export RANKWEFT_XDNA_RESIDENT="$RANKWEFT_XDNA_PROFILE/resident"
-./run-model-hub --config config/local-npu.json
+"$HOME/opt/rankweft/scripts/run-local-npu.sh"
 ```
 
 Дождитесь `API listening on http://127.0.0.1:8877`. Оставьте это окно открытым.
@@ -134,5 +163,7 @@ cd "$HOME/opt/rankweft"
 ```
 
 Первый запрос может занять несколько минут. В ответе появятся найденные фрагменты с полем `relevance_score`. Для остановки нажмите `Ctrl+C` в первом окне.
+
+Для автозапуска после остановки сервера выполните `systemctl --user enable --now "$HOME/opt/rankweft/config/systemd/rankweft-npu.service"`. [Проверка и управление службой](../README.md#8-запустите-сервер-в-фоне-через-systemd).
 
 [Проверить длинный запрос](xdna-resident.md#проверка-и-откат) · [Измерить скорость](xdna-profiling.md) · [Решение проблем](troubleshooting.md)

@@ -31,6 +31,16 @@ chmod 600 model-hub.json
 
 ### Автозапуск
 
+Для установки из [README](../README.md#8-запустите-сервер-в-фоне-через-systemd) на порту `8877` остановите ручной запуск клавишами `Ctrl+C` и выполните из корня проекта.
+
+```bash
+systemctl --user enable --now "$PWD/config/systemd/rankweft-npu.service"
+```
+
+Служба запускает тот же `scripts/run-local-npu.sh` с `config/local-npu.json`. При наличии `build/next/resident` скрипт выбирает XRT AIE2P для `cls1024`, иначе использует VitisAI. Оставьте файл службы внутри проекта.
+
+Для собственного `model-hub.json` на порту `8767` используйте следующий вариант.
+
 Шаблон [rankweft.service.example](../config/systemd/rankweft.service.example)
 подходит для установки в `~/opt/rankweft`. При другом расположении
 измените `WorkingDirectory` и `ExecStart`.
