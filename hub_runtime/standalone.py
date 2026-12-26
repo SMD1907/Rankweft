@@ -1,8 +1,4 @@
-"""Local HTTP server for BGE inference for AMD XDNA2 (Ryzen AI VitisAI EP).
-
-Run exclusively from the AMD Ryzen AI SDK venv using ./run-npu-server. No CUDA,
-ROCm, containers, PyTorch or haiku.rag import is required in this process.
-"""
+"""Standalone HTTP server for CPU or NPU embeddings and NPU reranking."""
 
 from __future__ import annotations
 

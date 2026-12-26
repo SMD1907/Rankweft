@@ -14,11 +14,6 @@
     "ac": true,
     "npu": "default"
   },
-  "target": {
-    "input_tokens_s": 40000,
-    "max_ms_per_vector_at_1024": 25.6,
-    "matrix_ops_per_token_at_1024": 704643072
-  },
   "http": [
     {
       "batch": 16,

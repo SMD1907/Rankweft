@@ -21,7 +21,7 @@ Usage:
     -> both models using existing SDK environment, port 8765
 
 Override NPU_PORT for a custom port. --check shows Python executable and providers.
-Do not start another server on a port already occupied by systemd.
+Choose a free loopback port.
 HELP
   exit 0
 fi
@@ -64,8 +64,8 @@ fi
 if [[ "${1:-}" == '--check' ]]; then
   exec "$python" -c 'import sys, onnxruntime as ort; print("Python:",sys.executable); print("Providers:",ort.get_available_providers())'
 fi
-# Detect an already running old systemd server BEFORE model allocation and NPU
-# compilation. A bind check is advisory; the HTTP server performs the final bind.
+# Check the port before model allocation and NPU compilation. The HTTP server
+# performs the final bind after warmup.
 if ! "$python" - "$NPU_PORT" <<'PYPORT'
 import os, socket, sys
 host = os.environ.get('NPU_BIND', '127.0.0.1')
@@ -78,7 +78,7 @@ except OSError as exc:
     sys.exit(1)
 PYPORT
 then
-  echo '[run] Your systemd reranker likely uses 8765; use 8766 for BGE-M3 or choose NPU_PORT.' >&2
+  echo '[run] Set NPU_PORT to a free port, then restart this command.' >&2
   exit 1
 fi
 printf '[run] mode=%s backend=%s runtime=%s port=%s python=%s\n' \

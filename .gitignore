@@ -38,3 +38,5 @@ dist/
 /model/*.json
 /model/*.model
 /paddle-smoke.tex
+
+/AGENTS.md

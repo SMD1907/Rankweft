@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Isolated model-hub launcher. Does not stop or change the legacy systemd service.
+# Run Hub with the configured Python environment.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 configured_runtime=""

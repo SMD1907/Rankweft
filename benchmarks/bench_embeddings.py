@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """HTTP benchmark for BGE-M3, without external Python dependencies.
 
-Start a dedicated server (old systemd reranker can keep using port 8765):
+Run the CPU embeddings server and benchmark on port 8766.
     NPU_SERVICE=embeddings EMBEDDING_BACKEND=cpu ./run-npu-server
     python3 -m benchmarks.bench_embeddings --total 1024 --batch 32 --concurrency 4
 
@@ -39,7 +39,7 @@ def health_check(url, timeout, *, allow_cold=False):
         if error.code == 404:
             raise RuntimeError(
                 f'{health_url} returned 404. This is not the BGE-M3 embeddings server. '
-                'Your old systemd reranker may be listening on port 8765. '
+                'Check whether this URL points to a systemd reranker. '
                 'Start embeddings separately: NPU_SERVICE=embeddings ./run-npu-server '
                 'and benchmark port 8766.'
             ) from error

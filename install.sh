@@ -16,8 +16,7 @@ Usage: ./install.sh [--download-cpu | --download-npu | --download-all]
                     [--model-dir /path/to/bge-m3] [--python 3.12]
 
 uv creates/updates an isolated Python environment for BGE-M3 CPU ONNX only.
-The existing AMD Ryzen AI SDK venv and reranker are NEVER changed by this script.
-The existing model/onnx/ and model/cache/ directories are NEVER changed.
+Use a separate environment for the AMD Ryzen AI SDK and reranker.
 
   --download-cpu  Download dynamic-batch BGE-M3 ONNX weights (~2.3 GB)
   --download-npu  Download AMD static-batch NPU ONNX weights (~2.3 GB)
@@ -84,48 +83,27 @@ UV_PROJECT_ENVIRONMENT="$venv" uv sync --project "$root" --locked --inexact --gr
 uv pip check --python "$python"
 
 if ((get_cpu || get_npu)); then
-  echo "[install] Download BGE-M3 into: $model_dir"
-  SERVER_MODEL_DIR="$model_dir" SERVER_GET_CPU="$get_cpu" SERVER_GET_NPU="$get_npu" \
-    "$python" - <<'PY'
-import os
-from pathlib import Path
-from huggingface_hub import snapshot_download
-root = Path(os.environ['SERVER_MODEL_DIR']).expanduser().resolve()
-root.mkdir(parents=True, exist_ok=True)
-# Avoid fetching the several-GB PyTorch model. Reusing existing downloads is safe.
-metadata = ('config.json', 'tokenizer.json', 'tokenizer_config.json',
-            'special_tokens_map.json', 'sentencepiece.bpe.model')
-snapshot_download('BAAI/bge-m3', revision='5617a9f61b028005a4858fdac845db406aefb181', local_dir=str(root), allow_patterns=list(metadata))
-if os.environ['SERVER_GET_CPU'] == '1':
-    print('[install] Dynamic CPU ONNX (~2.3 GB)', flush=True)
-    snapshot_download('newtechstudio/bge-m3-onnx', revision='27060a1b6b4a98504d7e19da17a3fc2e37526540', local_dir=str(root),
-                      allow_patterns=['onnx/model.onnx', 'onnx/model.onnx_data'])
-    graph, weights = root/'onnx/model.onnx', root/'onnx/model.onnx_data'
-    if not graph.is_file() or not weights.is_file() or weights.stat().st_size < 1_000_000_000:
-        raise RuntimeError('Incomplete dynamic CPU ONNX model download')
-if os.environ['SERVER_GET_NPU'] == '1':
-    print('[install] AMD static NPU ONNX (~2.3 GB)', flush=True)
-    snapshot_download('amd/bge-m3-onnx', revision='e634286285c64d430ab61b455e13a3721a16b699', local_dir=str(root),
-                      allow_patterns=['bge-m3.onnx', 'bge-m3.onnx.data'])
-    graph, weights = root/'bge-m3.onnx', root/'bge-m3.onnx.data'
-    if not graph.is_file() or not weights.is_file() or weights.stat().st_size < 1_000_000_000:
-        raise RuntimeError('Incomplete AMD NPU ONNX model download')
-print('[install] Finished. Existing reranker files unchanged.')
-PY
+  graph=cpu
+  if ((get_cpu && get_npu)); then
+    graph=all
+  elif ((get_npu)); then
+    graph=npu
+  fi
+  "$python" "$root/scripts/download_bge.py" "$graph" --model-dir "$model_dir"
 fi
 
 EMBEDDING_VENV="$venv" NPU_SERVICE=embeddings EMBEDDING_BACKEND=cpu EMBEDDING_RUNTIME=isolated \
   "$root/run-npu-server" --check
 cat <<'DONE'
 
-[install] Finished. Your old systemd reranker at port 8765 is untouched.
+[install] CPU environment ready.
 
 Run embeddings in a separate terminal (default port 8766):
   NPU_SERVICE=embeddings EMBEDDING_BACKEND=cpu ./run-npu-server
 
 Check and benchmark it:
   curl -f http://127.0.0.1:8766/v1/embeddings/health
-  python3 -m benchmarks.bench_embeddings --url http://127.0.0.1:8766/v1/embeddings --total 1024 --batch 32 --concurrency 4
+  .venv/bin/python -m benchmarks.bench_embeddings --url http://127.0.0.1:8766/v1/embeddings --total 1024 --batch 32 --concurrency 4
 
 NPU embeddings (requires working external Ryzen AI SDK, no uv SDK modifications):
   NPU_SERVICE=embeddings EMBEDDING_RUNTIME=sdk EMBEDDING_BACKEND=npu ./run-npu-server

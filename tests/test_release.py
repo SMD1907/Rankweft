@@ -7,10 +7,13 @@ from scripts.source_release import MANIFEST, archive, check_links, collect
 
 
 def make_manifest(root, name):
+    (root / MANIFEST).parent.mkdir(exist_ok=True)
     (root / MANIFEST).write_text('\n'.join(sorted((MANIFEST, name))) + '\n')
 
 
-@pytest.mark.parametrize('name', ['model/tokenizer.json', 'model-hub.json', 'test.onnx', '.env', 'data.pdf'])
+@pytest.mark.parametrize(
+    'name', ['model/tokenizer.json', 'model-hub.json', 'test.onnx', '.env', 'data.pdf', 'AGENTS.md']
+)
 def test_local_files_are_rejected_even_when_listed(tmp_path, name):
     path = tmp_path / name
     path.parent.mkdir(exist_ok=True)
@@ -30,7 +33,7 @@ def test_archive_is_reproducible_and_excludes_unlisted_files(tmp_path):
     command.touch()
     assert first == archive(tmp_path, collect(tmp_path))
     with tarfile.open(fileobj=io.BytesIO(first)) as bundle:
-        assert bundle.getnames() == ['rankweft/release-files.txt', 'rankweft/run']
+        assert bundle.getnames() == ['rankweft/run', 'rankweft/scripts/release-files.txt']
         assert bundle.getmember('rankweft/run').mode == 0o755
 
 

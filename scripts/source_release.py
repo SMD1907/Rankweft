@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = 'release-files.txt'
+MANIFEST = 'scripts/release-files.txt'
 SECRET = re.compile(
     r'-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|\b(?:gh[pousr]_|github_pat_|hf_)[\w-]{20,}|\bAKIA[A-Z0-9]{16}\b'
 )
@@ -20,7 +20,7 @@ SECRET = re.compile(
 def collect(root, *, tracked=False):
     names = (root / MANIFEST).read_text(encoding='utf-8').splitlines()
     if names != sorted(set(names)) or MANIFEST not in names:
-        raise ValueError('Expected a sorted, unique release-files.txt including itself')
+        raise ValueError(f'Expected a sorted, unique {MANIFEST} including itself')
     if tracked:
         indexed = set(subprocess.check_output(['git', 'ls-files', '-z'], cwd=root).decode().split('\0')[:-1])
         if diff := indexed.symmetric_difference(names):
@@ -40,6 +40,7 @@ def collect(root, *, tracked=False):
             or not path.is_relative_to(root)
             or not path.is_file()
             or path.stat().st_size > 1024**2
+            or path.name == 'AGENTS.md'
             or name in ('model-hub.json', 'model-hub.windows.json')
             or any(
                 part.startswith(('.env', '.venv')) or part in ('model', 'bge-m3', '.git') for part in parts

@@ -1,50 +1,34 @@
 # Формулы из PDF в LaTeX
 
-`scripts/pdf_formulas.py` вызывает команду `ragctl ingest formulas`. Docling находит формулы и вырезает их при 288 DPI. OCR получает отдельные изображения, а экспорт сохраняет исходные номера страниц и формулы в UTF-8. Это необязательная интеграция. Если у вас есть исходники соответствующей версии `ragctl` с поддержкой Docling, пример установки из соседнего каталога выглядит так.
+Для экспорта LaTeX нужен отдельный `ragctl` с командой `ingest formulas` и Docling. [Скрипт](../scripts/pdf_formulas.py) передаёт распознавателю вырезки при 288 DPI и сохраняет формулы с номерами страниц в UTF-8. Для обработки готовых изображений через [HTTP](api.md#генерация) хватит Hub и выбранного движка.
+
+Проверьте `ragctl ingest formulas --help` и [установите OCR-движок](install.md#генерация-и-ocr). Если исходники совместимой версии `ragctl` находятся в соседнем каталоге, установите клиент с Docling.
 
 ```bash
-uv tool install --reinstall --python 3.12 "$PWD/../ragctl[docling]"
+uv tool install --python 3.12 "$PWD/../ragctl[docling]"
 ```
-
-Если Docling уже установлен в окружении `ragctl`, можно использовать исходники соседнего checkout сразу через `export PYTHONPATH="$PWD/../ragctl/src${PYTHONPATH:+:$PYTHONPATH}"`.
 
 | Профиль | Модель | Где работает | Когда использовать |
 |---|---|---|---|
-| `qwen` | Qwen3-VL-4B-Instruct | AMD XDNA2 через FLM | Сравнить новую модель на формулах с кириллицей. Использует изображение и символы из текстового слоя PDF. |
-| `minicpm` | MiniCPM-OCR 1.0 | AMD XDNA2 через FLM | Специализированная модель для вырезанных формул. Использует штатный запрос `Formula Recognition:`. |
+| `qwen` | Qwen3-VL-4B-Instruct | AMD XDNA2 через FLM | Распознавание с подсказками из текстового слоя PDF. |
+| `minicpm` | MiniCPM-OCR 1.0 | AMD XDNA2 через FLM | Вырезки отдельных формул. |
 | `paddle` (по умолчанию) | PaddleOCR-VL-1.6 | GPU через vLLM | Формулы и кириллица с пакетной обработкой через vLLM. По умолчанию до 8 запросов в работе. |
 
-У семейства Qwen3-VL русский входит в тест многоязычного OCR. Результат именно 4B Q4 на русских формулах нужно измерять отдельно. У MiniCPM-OCR 1.0 показатель CDM для формул в OmniDocBench v1.6 составляет 98,08, у PaddleOCR-VL-1.6 — 97,53. Это результаты полных конвейеров на тестовых PDF, включая детекцию. Готового бэкенда PaddleOCR-VL для AMD XDNA2 в проверенных источниках нет. [Qwen3-VL](https://arxiv.org/abs/2511.21631) · [Реестр моделей FLM](https://github.com/ROCm/FastFlowLM/blob/main/src/model_list.json) · [OmniDocBench](https://github.com/opendatalab/OmniDocBench#end-to-end-evaluation) · [PaddleOCR-VL](https://huggingface.co/PaddlePaddle/PaddleOCR-VL) · [PaddleOCR-VL-1.6 в vLLM](https://recipes.vllm.ai/PaddlePaddle/PaddleOCR-VL-1.6)
+## Экспорт через FLM
 
-Один раз загрузите веса Qwen и запустите существующий Model Hub, если он ещё не запущен:
-
-```bash
-flm pull qwen3vl-it:4b
-./run-model-hub
-```
-
-Во втором терминале экспортируйте нужные страницы:
+С работающим Hub и загруженными весами FLM выполните команду из корня проекта.
 
 ```bash
-python3 -m scripts.pdf_formulas extract document.pdf --profile qwen --pages 3-5 -o formulas.tex
+.venv/bin/python -m scripts.pdf_formulas extract document.pdf --profile qwen --pages 3-5 -o formulas.tex
 ```
 
-Model Hub запускает FLM при первом запросе и держит модель в памяти 5 минут после окончания последнего запроса. Для сравнения передайте `--profile minicpm` команде `extract`. Если `ragctl` с поддержкой формул доступен в отдельном окружении, укажите `--ragctl /path/to/bin/ragctl`. Количество найденных формул зависит от разметки Docling. На сканах текстовый слой может быть пустым. Параметр `--mode image` запускает Qwen без подсказок из текстового слоя. Для отдельного процесса FLM по-прежнему доступна команда `serve`; укажите его `--port` эксперименту `extract` явно.
+Для MiniCPM укажите `--profile minicpm`. Для сканов у Qwen есть `--mode image` без подсказок из текстового слоя. Путь к клиенту задаёт `--ragctl /path/to/bin/ragctl`. Команда читает порт из `model-hub.json`. Для другого файла настроек есть `--config`. Явный `--port` имеет приоритет. По умолчанию FLM получает по одному запросу. Параллелизм задаёт `--jobs`.
 
-Команда `extract` читает порт из `model-hub.json`. Для Hub с другим
-файлом настроек передайте `--config путь.json`. Явный `--port` имеет
-приоритет и подходит для отдельного процесса FLM.
-
-Для отдельного нативного vLLM используйте `serve --profile paddle` и укажите `--port 52629` при экспорте.
-Профили FLM по умолчанию отправляют по одному запросу. `--jobs` меняет
-число одновременных HTTP-запросов.
-[Очередь FLM](https://github.com/ROCm/FastFlowLM/blob/main/docs/docs/instructions/server/index.md#set-request-queue-in-server-mode)
-
-`.tex` содержит фрагменты формул с комментариями о страницах. Для вставки кириллицы в LaTeX-документ используйте XeLaTeX или LuaLaTeX и шрифт с кириллицей. Проверьте похожие символы (`С`/`C`, `х`/`x`) и уровни индексов по оригиналу. При ошибке распознавания новый файл не публикуется. Повторный запуск сохраняет возможность продолжить очередь `ragctl`.
+В `formulas.tex` проверьте номера страниц, индексы и похожие буквы кириллицы и латиницы. При ошибке распознавания новый файл не публикуется. Повторный запуск продолжает очередь `ragctl`.
 
 ## PaddleOCR в Model Hub на Radeon 880M
 
-Проверьте [условия запуска стороннего кода](../SECURITY.md) перед включением Paddle.
+Проверьте [условия запуска стороннего кода](../.github/SECURITY.md) перед включением Paddle.
 
 Один раз установите нативный vLLM для ROCm 10.2 из обычного терминала Linux:
 
@@ -113,7 +97,7 @@ python3 -m scripts.pdf_formulas serve --profile paddle --paddle-runtime rocm
 ```
 
 Дождитесь, пока `curl -fsS http://127.0.0.1:52629/v1/models` вернёт модель.
-Во втором терминале замените `document.pdf` на путь к вашему PDF.
+Во втором терминале замените `document.pdf` на путь к PDF.
 
 ```bash
 python3 -m scripts.pdf_formulas extract document.pdf   --profile paddle --port 52629 --jobs 8 --pages 3-10 -o paddle.tex
@@ -131,7 +115,7 @@ FP16, до 8 последовательностей, контекст 8192 и д
 чтобы результаты не вернулись из кэша OCR. Общий кэш разметки
 `figure-cache` можно переиспользовать, чтобы время Docling не искажало
 сравнение. Считайте успешно распознанные формулы в секунду и проверяйте
-порядок, индексы и номера. Скорость на Radeon 880M нужно измерить на хосте.
+порядок, индексы и номера.
 
 ## Контрольный прогон
 

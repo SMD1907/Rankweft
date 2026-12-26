@@ -1,5 +1,5 @@
-# Optional user service. Does NOT replace or modify your existing reranker unit.
-# cp systemd/rankweft-embeddings.service.example ~/.config/systemd/user/rankweft-embeddings.service
+# Optional CPU embeddings service.
+# cp config/systemd/rankweft-embeddings.service.example ~/.config/systemd/user/rankweft-embeddings.service
 # systemctl --user daemon-reload && systemctl --user enable --now rankweft-embeddings
 [Unit]
 Description=Rankweft local BGE-M3 embedding model server
