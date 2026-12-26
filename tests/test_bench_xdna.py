@@ -65,3 +65,33 @@ def test_benchmark_config_is_local_and_uncached(monkeypatch):
         assert hub.embeddings.remote is None
     finally:
         hub.close()
+
+
+@pytest.mark.parametrize(
+    ('length', 'plan'), [(512, 'mixed'), (575, 'mixed'), (576, 'plain576'), (577, 'masked'), (1024, 'full')]
+)
+def test_short_benchmark_checks_actual_routes(length, plan):
+    def status(n):
+        xdna = dict(mixed=0, plain576=0, masked=0, full=0, prepare_ms=2, dispatch_ms=3)
+        xdna[plan] = n
+        return dict(xdna=xdna, runs=n, vectors=n, cached=0, cache_hits=0)
+
+    assert bench.summary(status(0), status(3), 3, length * 3, 0.1)[plan] == 3
+    with pytest.raises(RuntimeError, match='plan'):
+        bench.summary(status(0), status(3), 3, (576 if length != 576 else 512) * 3, 0.1)
+
+
+@pytest.mark.parametrize('short', [True, False])
+def test_benchmark_rejects_dd_execution_instead_of_resident(short):
+    def status(count, actual):
+        xdna = dict(masked=0, full=0, resident_masked=0, prepare_ms=1, dispatch_ms=2)
+        if short:
+            xdna.update(mixed=0, plain576=0)
+        xdna[actual] = count
+        return dict(xdna=xdna, runs=count, vectors=count, cached=0, cache_hits=0)
+
+    before = status(0, 'masked')
+    good = bench.summary(before, status(1, 'resident_masked'), 1, 1023, 0.1)
+    assert good['resident_masked'] == 1 and good['full'] == good['masked'] == 0
+    with pytest.raises(RuntimeError, match='plan'):
+        bench.summary(before, status(1, 'masked'), 1, 1023, 0.1)

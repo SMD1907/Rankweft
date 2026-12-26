@@ -1,3 +1,4 @@
+use rankweft_xdna::protocol::{Protocol, Route, checked_resident};
 use rankweft_xdna::{HIDDEN, LIMIT, Lookup, check_ids, normalize};
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::fs::File;
@@ -9,37 +10,73 @@ use std::ptr::NonNull;
 use std::time::Instant;
 
 unsafe extern "C" {
-    fn rw_open(dir: *const c_char, full: c_int, mask: *mut c_int) -> *mut c_void;
+    fn rw_open(dir: *const c_char, route: c_int, mask: *mut c_int) -> *mut c_void;
     fn rw_run(handle: *mut c_void, last: c_int, input: *mut u16, output: *mut u16) -> c_int;
     fn rw_close(handle: *mut c_void);
+    fn rw_resident_open(dir: *const c_char) -> *mut c_void;
+    fn rw_resident_run(
+        handle: *mut c_void,
+        last: c_int,
+        input: *mut u16,
+        output: *mut u16,
+    ) -> c_int;
+    fn rw_resident_close(handle: *mut c_void);
     fn dup2(old: c_int, new: c_int) -> c_int;
 }
 
-struct Plan(NonNull<c_void>);
+enum Plan {
+    Dispatch(NonNull<c_void>),
+    Resident(NonNull<c_void>),
+}
 
 impl Plan {
-    fn new(root: &CString, full: bool) -> io::Result<Self> {
+    fn new(root: &CString, route: Route, resident: Option<&CString>) -> io::Result<Self> {
+        if let Some(dir) = resident.filter(|_| route == Route::Full) {
+            let ptr = unsafe { rw_resident_open(dir.as_ptr()) };
+            return NonNull::new(ptr)
+                .map(Self::Resident)
+                .ok_or_else(|| io::Error::other("Resident XRT initialization failed"));
+        }
         let mut mask = 0;
         // The SDK copies the path before returning. Each instance has one owner.
-        let ptr = unsafe { rw_open(root.as_ptr(), full.into(), &mut mask) };
-        let plan =
-            Self(NonNull::new(ptr).ok_or_else(|| io::Error::other("AMD initialization failed"))?);
-        if (mask != 0) == full {
+        let ptr = unsafe { rw_open(root.as_ptr(), route as c_int, &mut mask) };
+        let plan = Self::Dispatch(
+            NonNull::new(ptr).ok_or_else(|| io::Error::other("AMD initialization failed"))?,
+        );
+        if mask != c_int::from(route.masked()) {
             return Err(io::Error::other("unexpected attention mask"));
         }
         Ok(plan)
     }
+
+    fn run(&self, last: c_int, input: &mut [u16], output: &mut [u16]) -> c_int {
+        // Both ABIs synchronously consume at most 1024 rows and return the route ID.
+        assert_eq!(input.len(), HIDDEN * LIMIT);
+        assert_eq!(output.len(), HIDDEN * LIMIT);
+        let (x, y) = (input.as_mut_ptr(), output.as_mut_ptr());
+        unsafe {
+            match self {
+                Self::Dispatch(p) => rw_run(p.as_ptr(), last, x, y),
+                Self::Resident(p) => rw_resident_run(p.as_ptr(), last, x, y),
+            }
+        }
+    }
 }
 impl Drop for Plan {
     fn drop(&mut self) {
-        // This is the unique owner of the handle returned by rw_open.
-        unsafe { rw_close(self.0.as_ptr()) }
+        // Pair each unique handle with the destructor provided by its backend.
+        unsafe {
+            match self {
+                Self::Dispatch(p) => rw_close(p.as_ptr()),
+                Self::Resident(p) => rw_resident_close(p.as_ptr()),
+            }
+        }
     }
 }
 
 struct Engine {
-    full: Plan,
-    masked: Plan,
+    protocol: Protocol,
+    plans: Vec<Plan>,
     input: Box<[u16]>,
     output: Box<[u16]>,
     lookup: Lookup,
@@ -47,46 +84,48 @@ struct Engine {
 
 impl Engine {
     fn open(weights: &Path, graph: &Path) -> io::Result<Self> {
+        let dir = std::env::var_os("RANKWEFT_XDNA_RESIDENT").map(PathBuf::from);
+        let resident =
+            checked_resident(dir.as_deref(), Path::new("/sys/class/accel/accel0/device"))?
+                .map(|p| CString::new(p.as_os_str().as_bytes()))
+                .transpose()?;
+        let protocol = Protocol::detect(graph, resident.is_some())?;
         let lookup = Lookup::load(weights, &graph.join("offsets.txt"))?;
         let root = CString::new(graph.as_os_str().as_bytes())?;
         let input = vec![0u16; HIDDEN * LIMIT].into_boxed_slice();
         let output = input.clone();
-        let full = Plan::new(&root, true)?;
-        let masked = Plan::new(&root, false)?;
+        let plans = protocol
+            .plans()
+            .iter()
+            .map(|&route| Plan::new(&root, route, resident.as_ref()))
+            .collect::<io::Result<_>>()?;
         Ok(Self {
-            full,
-            masked,
+            protocol,
+            plans,
             input,
             output,
             lookup,
         })
     }
 
-    fn run(&mut self, ids: &[u32]) -> io::Result<([f32; HIDDEN], u64, u64)> {
+    fn run(&mut self, ids: &[u32], writer: &mut impl Write) -> io::Result<()> {
         check_ids(ids).map_err(io::Error::other)?;
-        let plan = if rankweft_xdna::use_full_graph(ids.len()) {
-            &self.full
-        } else {
-            &self.masked
-        };
+        let route = self.protocol.route(ids.len())?;
+        let plan = &self.plans[self.protocol.slot(route)?];
         let start = Instant::now();
         self.lookup.prepare(ids, &mut self.input);
+        // A missing CLS write must never return the prior request's embedding.
+        self.output[..HIDDEN].fill(0);
         let prepared = Instant::now();
-        // rw_run is synchronous and returns only once the output can be read.
-        if unsafe {
-            rw_run(
-                plan.0.as_ptr(),
-                rankweft_xdna::last_position(ids.len()),
-                self.input.as_mut_ptr(),
-                self.output.as_mut_ptr(),
-            )
-        } != 0
-        {
+        let last = rankweft_xdna::last_position(ids.len());
+        if plan.run(last, &mut self.input, &mut self.output) != route as c_int {
             return Err(io::Error::other("NPU execution failed"));
         }
         let dispatch = prepared.elapsed().as_nanos() as u64;
         let vector = normalize(&self.output).map_err(io::Error::other)?;
-        Ok((vector, (prepared - start).as_nanos() as u64, dispatch))
+        let prep = (prepared - start).as_nanos() as u64;
+        self.protocol
+            .write_response(writer, route, prep, dispatch, &vector)
     }
 }
 fn main() -> io::Result<()> {
@@ -104,7 +143,7 @@ fn main() -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     let mut engine = Engine::open(&weights, &graph)?;
-    pipe.write_all(b"RWD1")?;
+    pipe.write_all(engine.protocol.magic())?;
     let mut reader = io::stdin().lock();
     let mut row = [0u32; LIMIT];
     let mut raw = [0u8; LIMIT * 4];
@@ -122,13 +161,6 @@ fn main() -> io::Result<()> {
         for (v, bytes) in row[..n].iter_mut().zip(raw.as_chunks::<4>().0) {
             *v = u32::from_le_bytes(*bytes);
         }
-        let (vector, prep, dispatch) = engine.run(&row[..n])?;
-        let mut frame = [0u8; 16 + 4 * HIDDEN];
-        frame[0..8].copy_from_slice(&prep.to_le_bytes());
-        frame[8..16].copy_from_slice(&dispatch.to_le_bytes());
-        for (bytes, v) in frame[16..].as_chunks_mut::<4>().0.iter_mut().zip(vector) {
-            *bytes = v.to_le_bytes();
-        }
-        pipe.write_all(&frame)?;
+        engine.run(&row[..n], &mut pipe)?;
     }
 }

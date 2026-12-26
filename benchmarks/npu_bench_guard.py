@@ -28,6 +28,9 @@ long_profile = mode == '--quick-bge-2056'
 with tempfile.TemporaryDirectory(prefix='ragctl-npu-bench-') as tmp:
     ready = Path(tmp) / 'ready'
     env = dict(os.environ, MODEL_HUB_RUNTIME='sdk')
+    if mode == '--bench-xdna' and '--profile-ops' in arguments:
+        # Also remove private XRT captures if the memory guard kills the worker.
+        env['TMPDIR'] = tmp
     if long_profile:
         env['RAGCTL_BENCH_READY'] = str(ready)
     started = time.monotonic()

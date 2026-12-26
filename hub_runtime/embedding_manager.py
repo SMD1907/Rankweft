@@ -6,6 +6,7 @@ from pathlib import Path
 from .bulk import ROOT, model_dir
 from .contracts import PROFILE_LENGTHS
 from .manager import ModelManager, ModelSpec
+from .xdna_plans import has_short_plans
 
 XDNA_RUNNER = ROOT / 'build/xdna/target/release/rankweft-xdna'
 
@@ -63,6 +64,10 @@ class EmbeddingHub(ModelManager):
                         )
                     )
                 )
+                try:
+                    has_short_plans(folder)
+                except RuntimeError:
+                    available = False
                 catalog[name] = ModelSpec(
                     name, 'npu', 'xdna', str(folder / 'meta.json'), length, 1, available
                 )

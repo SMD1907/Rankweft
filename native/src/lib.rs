@@ -1,3 +1,5 @@
+pub mod protocol;
+
 pub const HIDDEN: usize = 1024;
 pub const LIMIT: usize = 1024;
 pub const VOCAB: usize = 250002;

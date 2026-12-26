@@ -1,0 +1,21 @@
+Rankweft BGE-M3 encoder for AMD XDNA2
+
+Adapted from Gufo, copyright (c) 2026 gufo contributors.
+https://github.com/gufo-org/gufo/tree/b7a46dac66da3961f97bcf7b5c6a956dec7fff84/src/models/qwen3_asr/npu/kernels/qwen3aud
+
+Gufo files and their SHA-256 values before modification
+525df07406f70270a36ec293e317c018f90d9bfcff378561c2e1103952f6972c  plan.py
+32b578fda5db7441b7f4ba92525954bf5ed3391a8d202f4529fff435a7767dcf  qwen3aud.py
+c1f5f8e5a08be8b87071f0811d0aa2cbc26567f519f1c76a8efef4bfe3e3ed15  qwen3aud.cc
+
+The Gufo portions of plan.py, bge.py and bge.cc are covered by LICENSE.gufo.
+The AMD matrix kernel in bge.cc comes from mm_bfp_mixed.cc as included in
+Gufo's qwen3aud.cc. Copyright (C) 2026 Advanced Micro Devices, Inc.
+It is covered by Apache-2.0 WITH LLVM-exception, reproduced in LICENSE.llvm.
+
+Rankweft changes include a fixed 1024-row BGE-M3 schedule with a right mask,
+fused QKV projection and packing, post-residual normalization with explicit
+bias, bounded attention exponents and completion waits for every DMA task.
+The Qwen audio projections and variable-size audio schedules were removed.
+AMD SDK headers, build tools, firmware, model weights and generated device
+binaries are supplied separately by the operator.

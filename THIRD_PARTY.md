@@ -21,3 +21,7 @@ Rankweft вырос из локального сервера `ragctl-npu`. Пр�
 - [FastFlowLM](https://github.com/ROCm/FastFlowLM) управляет собственным каталогом моделей. Для Qwen3-VL и MiniCPM-OCR сверяйте выбранное издание и квантизацию в установленной версии FLM.
 - [PaddleOCR-VL-1.6](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.6) запускается через [vLLM](https://github.com/vllm-project/vllm) и ROCm.
 - Текстовые PDF обрабатывает `pdftotext` из Poppler. Для дополнительного сценария извлечения формул требуется установленный отдельно `ragctl` с Docling. Вопросы в бенчмарках относятся к конкретным редакциям документов. Сами PDF и пользовательские данные в поставку не входят.
+
+## Исходники AIE2P
+
+Каталог [native/aie](native/aie/NOTICE) содержит адаптацию [Gufo qwen3aud](https://github.com/gufo-org/gufo/tree/b7a46dac66da3961f97bcf7b5c6a956dec7fff84/src/models/qwen3_asr/npu/kernels/qwen3aud) по [лицензии MIT](native/aie/LICENSE.gufo). Включённый там код AMD для матричного умножения сохраняет [Apache-2.0 с исключением LLVM](native/aie/LICENSE.llvm). Уведомления и описание изменений находятся в [NOTICE](native/aie/NOTICE). Для генерации программы нужны [MLIR-AIE](https://github.com/Xilinx/mlir-aie) и инструменты установленного AMD SDK. В поставку входят исходники. Образ устройства, транзакции и файлы весов создаются локально.

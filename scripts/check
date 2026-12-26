@@ -25,7 +25,7 @@ trap 'rm -rf -- "$work"' EXIT
 tar -xzf dist/rankweft.tar.gz -C "$work"
 cd "$work/rankweft"
 unset PYTHONPATH MODEL_HUB_CONFIG MODEL_HUB_REMOTE_EMBED_URL MODEL_HUB_RERANK_URL MODEL_HUB_ADMIN_TOKEN
-unset NPU_EMBEDDING_DIR NPU_MODEL_DIR RANKWEFT_XDNA_PROFILE
+unset NPU_EMBEDDING_DIR NPU_MODEL_DIR RANKWEFT_XDNA_PROFILE RANKWEFT_XDNA_RESIDENT
 export HF_HUB_OFFLINE=1
 if command -v cargo >/dev/null || [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     CARGO_TARGET_DIR="$work/target" cargo test --manifest-path native/Cargo.toml --offline --locked
@@ -37,7 +37,7 @@ UV_OFFLINE=1 ./install.sh --python "$version" > "$work/install.log" || {
     cat "$work/install.log" >&2
     exit 1
 }
-for file in install.sh run-model-hub run-npu-server scripts/{check,build-xdna,btop-npu,*.sh} benchmarks/{bench-xdna,quick-bge-*}; do
+for file in install.sh native/aie/build run-model-hub run-npu-server scripts/{check,build-xdna,btop-npu,*.sh} benchmarks/{bench-xdna,quick-bge-*}; do
     if [[ "$file" != scripts/ryzen-env.sh ]]; then test -x "$file"; fi
     bash -n "$file"
 done

@@ -94,6 +94,7 @@ def test_queue_and_shutdown(tmp_path, monkeypatch):
         tok.return_value.return_value = {'input_ids': [[0, 42, 2]]}
         instance = worker.return_value
         instance.process.poll.return_value = None
+        instance.resident = False
         instance.run.return_value = np.ones(1024, dtype=np.float32) / 32
         closed = threading.Event()
         instance.close.side_effect = closed.set
@@ -207,3 +208,94 @@ def test_saved_tokenizer_keeps_ids_and_refuses_changed_sources(tmp_path):
     (tmp_path / 'tokenizer.json').write_text('changed')
     with pytest.raises(RuntimeError, match='tokenizer'):
         FrozenTokenizer(tmp_path, target)
+
+
+def test_short_profile_requires_both_plans(tmp_path, monkeypatch):
+    from hub_runtime import xdna
+
+    profile = model(tmp_path, monkeypatch)
+    catalog = EmbeddingHub(root=tmp_path)
+    (profile / 'mixed.json').touch()
+    assert not catalog.catalog()['bge-m3:cls1024'].available
+    with patch.object(xdna.subprocess, 'Popen') as start:
+        with pytest.raises(RuntimeError, match='mixed.json'):
+            xdna.Worker(tmp_path, profile)
+        start.assert_not_called()
+    (profile / 'plain576.json').touch()
+    assert catalog.catalog()['bge-m3:cls1024'].available
+
+
+@pytest.mark.parametrize('resident', [False, True])
+def test_new_worker_routes_and_rejects_mismatches(tmp_path, monkeypatch, resident):
+    from hub_runtime import xdna
+
+    profile = model(tmp_path, monkeypatch)
+    for name in ('mixed.json', 'plain576.json'):
+        (profile / name).touch()
+
+    def reply(plan):
+        return struct.pack('<QQi1024f', 1, 2, plan, 1, *([0] * 1023))
+
+    env = {'RANKWEFT_XDNA_RESIDENT': str(tmp_path)} if resident else {}
+    replies = [b'RWR4' if resident else b'RWD4']
+    masked = 4 if resident else 0
+    replies.extend(reply(i) for i in [2, 3, masked, 1, 2, 2, 3, masked, masked, 1, 1])
+    with (
+        patch.object(xdna, 'verify_resident') as verify,
+        patch.object(xdna.subprocess, 'Popen') as start,
+        patch.object(xdna, 'read_exact', side_effect=replies),
+        patch.object(xdna, 'npu_time', side_effect=range(8)),
+    ):
+        child = start.return_value
+        child.poll.return_value = None
+        worker = xdna.Worker(tmp_path, profile, env=env)
+        assert verify.call_count == int(resident)
+        mask = 'resident_masked' if resident else 'masked'
+        assert worker.warmed == {'mixed': 1, 'plain576': 1, mask: 1, 'full': 1}
+        for n in (2, 575, 576, 577, 1023, 1024):
+            assert worker.run([0] * (n - 1) + [2])[0] == 1
+        assert worker.counts == {'mixed': 2, 'plain576': 1, 'masked': 0, 'full': 1, **{mask: 2}}
+        assert (worker.prep_ns, worker.dispatch_ns) == (6, 12)
+        with pytest.raises(RuntimeError, match='plan'):
+            worker.run([0, 2])
+        child.wait.assert_called_once()
+        assert child.stdin.write.call_count == 11
+
+
+def test_resident_refuses_old_worker(tmp_path, monkeypatch):
+    from hub_runtime import xdna
+
+    profile = model(tmp_path, monkeypatch)
+    with (
+        patch.object(xdna, 'verify_resident'),
+        patch.object(xdna.subprocess, 'Popen') as start,
+        patch.object(xdna, 'read_exact', return_value=b'RWD1'),
+        pytest.raises(RuntimeError, match='protocol'),
+    ):
+        xdna.Worker(tmp_path, profile, env={'RANKWEFT_XDNA_RESIDENT': str(tmp_path)})
+    start.return_value.stdin.write.assert_not_called()
+    start.return_value.wait.assert_called_once()
+
+
+def test_resident_without_short_plans_still_masks_long_sequences(tmp_path, monkeypatch):
+    from hub_runtime import xdna
+
+    profile = model(tmp_path, monkeypatch)
+
+    def reply(route):
+        return struct.pack('<QQi1024f', 1, 2, route, 1, *([0] * 1023))
+
+    frames = [b'RWR1'] + [reply(i) for i in [0, 4, 1, 0, 4, 4, 1]]
+    with (
+        patch.object(xdna, 'verify_resident'),
+        patch.object(xdna.subprocess, 'Popen') as start,
+        patch.object(xdna, 'read_exact', side_effect=frames),
+        patch.object(xdna, 'npu_time', side_effect=range(6)),
+    ):
+        start.return_value.poll.return_value = None
+        worker = xdna.Worker(tmp_path, profile, env={'RANKWEFT_XDNA_RESIDENT': str(tmp_path)})
+        assert worker.warmed == dict(masked=1, resident_masked=1, full=1)
+        for n in (576, 577, 1023, 1024):
+            assert worker.run([0] * (n - 1) + [2])[0] == 1
+        assert worker.counts == dict(masked=1, resident_masked=2, full=1)
+        worker.close()

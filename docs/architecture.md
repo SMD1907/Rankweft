@@ -21,6 +21,7 @@ flowchart TB
     W --> O[ONNX и проверка устройства]
     W --> Dd[Процесс Rust для cls1024]
     Dd --> Amd[AMD Dynamic Dispatch]
+    Dd --> Xrt[XRT и 24 блока BGE-M3 на AIE2P]
     K --> O
     D --> S[Отдельный HTTP-ранкер]
     G --> L[GenerationProcess]
@@ -37,7 +38,7 @@ flowchart TB
 | Выполнение | [manager.py](../hub_runtime/manager.py) | `ModelSpec` описывает модель. `ModelManager` владеет сессией, заданиями, счётчиком запросов и таймером |
 | Выбор маршрута | [routing.py](../hub_runtime/routing.py), [remote_embeddings.py](../hub_runtime/remote_embeddings.py), [http_backend.py](../hub_runtime/http_backend.py) | Профиль, проверка совместимости, таймауты, резерв, лимит размера ответа |
 | Эмбеддинги | [embedding_manager.py](../hub_runtime/embedding_manager.py), [embeddings.py](../hub_runtime/embeddings.py), [optimized.py](../hub_runtime/optimized.py) | Поиск графов, очередь, копии результатов, повторное использование буферов |
-| XDNA2 | [xdna.py](../hub_runtime/xdna.py), [токенизатор](../hub_runtime/xdna_tokenizer.py), [исполнитель](../native/src/main.rs) | Запуск только по выбору оператора, проверка прогрева обоих графов и жизненного цикла дочернего процесса |
+| XDNA2 | [xdna.py](../hub_runtime/xdna.py), [токенизатор](../hub_runtime/xdna_tokenizer.py), [исполнитель](../native/src/main.rs) | Запуск только по выбору оператора, проверка прогрева каждого маршрута и жизненного цикла дочернего процесса |
 | Сессии | [embedding_backends.py](../hub_runtime/embedding_backends.py), [npu_runtime.py](../hub_runtime/npu_runtime.py) | Создание ONNX-сессии, проверка формы, сбор свидетельств выполнения на ускорителе |
 | Ранкер | [rank_manager.py](../hub_runtime/rank_manager.py), [reranking.py](../hub_runtime/reranking.py) | Два адаптера с `rank(body)`, единый формат результатов и проверки NPU |
 | Дочерние процессы | [generation.py](../hub_runtime/generation.py), [flm.py](../hub_runtime/flm.py), [paddle.py](../hub_runtime/paddle.py), [paddle_worker.py](../hub_runtime/paddle_worker.py) | Собственная команда запуска, проверка `/v1/models`, таймаут и завершение |
@@ -79,6 +80,8 @@ sequenceDiagram
 ### Альтернативный движок для cls1024
 
 При заданном `RANKWEFT_XDNA_PROFILE` каталог локального NPU выбирает `engine=xdna`. Фабрика загружает `XdnaBgeM3` лениво. Класс специализирует загрузку токенизатора, прогрев, выполнение одного входа и освобождение процесса. Общая очередь `BgeM3` сохраняет порядок, лимиты, дедупликацию и кэш. Вызовы Rust идут только из потока этой очереди после прогрева. Закрытие входного канала сообщает процессу Rust о завершении работы. При его аварийном выходе менеджер снимает готовность. Следующий самостоятельный запрос может создать новую сессию. [Формат обмена и устройство графов](xdna.md).
+
+При включённом [XRT](xdna-resident.md) один дескриптор обслуживает и полные, и частично заполненные длинные входы. За выбор по длине отвечает [протокол Rust](../native/src/protocol.rs). Python проверяет идентификатор маршрута на каждом ответе, сверяет контрольные суммы и не открывает контекст устройства. За освобождение каждой сессии отвечает соответствующий вариант Rust `Plan`. Си-интерфейсы [DD](../native/dispatch.cpp) и [XRT](../native/resident.cpp) синхронны. Клиент отправляет прежний HTTP-запрос.
 
 ### Задания и параллельность
 

@@ -1,0 +1,959 @@
+{
+  "date": "2026-12-26",
+  "device": "AMD Ryzen AI 9 365, XDNA2 (Strix Point)",
+  "linux": "7.4.0-4-cachyos",
+  "xrt": "2.27.0",
+  "dynamic_dispatch": "1.9.0",
+  "model_onnx_data_sha256": "79d982f5ee30bbbe3d48ca0ab4597144b69891f19523e34af2ee525fba0fbd06",
+  "physical_batch": 1,
+  "vector_cache": false,
+  "corpus": "CMake 4.5.2 Help, sorted 2451 UTF-8 *.rst files joined by two LF, no overlap requested",
+  "corpus_sha256": "f8747dc75ba136c08d87d759e76fd6082177ce2818c2adcc0a6fbebe2a13d870",
+  "power": {
+    "platform": "performance",
+    "ac": true,
+    "npu": "default"
+  },
+  "target": {
+    "input_tokens_s": 40000,
+    "max_ms_per_vector_at_1024": 25.6,
+    "matrix_ops_per_token_at_1024": 704643072
+  },
+  "http": [
+    {
+      "batch": 16,
+      "cache_hits": 0,
+      "concurrency": 4,
+      "dispatch_ms_per_vector": 93.21125983,
+      "first_request_s": 4.31064037,
+      "full": 320,
+      "http_p50_ms": 5998.28847901,
+      "http_p95_ms": 6177.3900596,
+      "input_tokens": 327680,
+      "input_tokens_s": 10837.05970044,
+      "masked": 0,
+      "prepare_ms_per_vector": 0.8288543,
+      "profile": "bge-m3:cls1024",
+      "provider": "AMD Dynamic Dispatch",
+      "requests": 20,
+      "seconds": 30.23698393,
+      "vectors": 320,
+      "warmup_vectors": 16,
+      "quality": {
+        "reference": "dynamic ONNX FP32",
+        "vectors": 45,
+        "cosine": {
+          "min": 0.995548,
+          "median": 0.997092
+        },
+        "suffix_l2": {
+          "cpu": 0.44632,
+          "npu": 0.447425
+        },
+        "answer_ranks": {
+          "cpu_to_cpu": [
+            1,
+            1,
+            1,
+            1,
+            3,
+            1,
+            1,
+            3,
+            1,
+            1,
+            3,
+            3
+          ],
+          "npu_to_npu": [
+            1,
+            1,
+            1,
+            1,
+            3,
+            1,
+            1,
+            2,
+            1,
+            1,
+            3,
+            3
+          ],
+          "npu_to_cpu": [
+            1,
+            1,
+            1,
+            1,
+            3,
+            1,
+            1,
+            3,
+            1,
+            1,
+            3,
+            3
+          ]
+        }
+      },
+      "note": "CPU compilation work overlapped some of this run. Compare with the prior 320-vector run in xdna-2026-12-26.json."
+    },
+    {
+      "batch": 16,
+      "cache_hits": 0,
+      "concurrency": 4,
+      "dispatch_ms_per_vector": 100.20997782,
+      "first_request_s": 4.02095661,
+      "full": 0,
+      "http_p50_ms": 5687.1343245,
+      "http_p95_ms": 6517.27146926,
+      "input_tokens": 98208,
+      "input_tokens_s": 10063.84661366,
+      "masked": 96,
+      "prepare_ms_per_vector": 0.83145745,
+      "profile": "bge-m3:cls1024",
+      "provider": "AMD Dynamic Dispatch",
+      "requests": 6,
+      "seconds": 9.75849531,
+      "vectors": 96,
+      "warmup_vectors": 16
+    }
+  ],
+  "xrt_method": "Separate worker. First eight distinct warmup texts from each HTTP series. Discard its own masked and full warmup graphs. Percentages are shares of total graph cycles including program loads. Dispatch includes transfers.",
+  "operation_profiles": [
+    {
+      "cycles": [
+        165935437,
+        163400887,
+        163648170,
+        163245805,
+        164196674,
+        162090929,
+        162542926,
+        162605553
+      ],
+      "dispatch_ms_per_vector": 90.85827812,
+      "groups": {
+        "PM_LOAD": {
+          "calls_per_graph": 73,
+          "mean_cycles": 6439770.5,
+          "share_pct": 3.93970242
+        },
+        "anorm": {
+          "calls_per_graph": 24,
+          "mean_cycles": 5499302.875,
+          "share_pct": 3.36434611
+        },
+        "ares": {
+          "calls_per_graph": 24,
+          "mean_cycles": 4587341.5,
+          "share_pct": 2.80642926
+        },
+        "context": {
+          "calls_per_graph": 24,
+          "mean_cycles": 35175071.5,
+          "share_pct": 21.51929392
+        },
+        "down": {
+          "calls_per_graph": 24,
+          "mean_cycles": 43682472.125,
+          "share_pct": 26.72392455
+        },
+        "key": {
+          "calls_per_graph": 24,
+          "mean_cycles": 7352148.5,
+          "share_pct": 4.49787414
+        },
+        "other": {
+          "calls_per_graph": 0,
+          "mean_cycles": 321178.375,
+          "share_pct": 0.19648949
+        },
+        "proj": {
+          "calls_per_graph": 24,
+          "mean_cycles": 7867773.625,
+          "share_pct": 4.81332165
+        },
+        "query": {
+          "calls_per_graph": 24,
+          "mean_cycles": 7425556.125,
+          "share_pct": 4.54278323
+        },
+        "res": {
+          "calls_per_graph": 24,
+          "mean_cycles": 4759325.75,
+          "share_pct": 2.91164524
+        },
+        "up": {
+          "calls_per_graph": 24,
+          "mean_cycles": 27339085.0,
+          "share_pct": 16.7254189
+        },
+        "value": {
+          "calls_per_graph": 24,
+          "mean_cycles": 7406044.875,
+          "share_pct": 4.53084669
+        },
+        "y": {
+          "calls_per_graph": 24,
+          "mean_cycles": 5603226.875,
+          "share_pct": 3.4279244
+        }
+      },
+      "plan": "full.json",
+      "tokens_per_vector": 1024,
+      "warmup_vectors": 2
+    },
+    {
+      "cycles": [
+        182626230,
+        182406457,
+        181772010,
+        180430943,
+        181682902,
+        180642689,
+        181261690,
+        182119199
+      ],
+      "dispatch_ms_per_vector": 100.82114012,
+      "groups": {
+        "PM_LOAD": {
+          "calls_per_graph": 73,
+          "mean_cycles": 6422414.25,
+          "share_pct": 3.53622579
+        },
+        "anorm": {
+          "calls_per_graph": 24,
+          "mean_cycles": 6959685.125,
+          "share_pct": 3.83205086
+        },
+        "ares": {
+          "calls_per_graph": 24,
+          "mean_cycles": 4775728.75,
+          "share_pct": 2.62954935
+        },
+        "context": {
+          "calls_per_graph": 24,
+          "mean_cycles": 43126775.5,
+          "share_pct": 23.74590145
+        },
+        "down": {
+          "calls_per_graph": 24,
+          "mean_cycles": 46350438.875,
+          "share_pct": 25.52087285
+        },
+        "key": {
+          "calls_per_graph": 24,
+          "mean_cycles": 7513161.375,
+          "share_pct": 4.13679872
+        },
+        "other": {
+          "calls_per_graph": 0,
+          "mean_cycles": 317971.25,
+          "share_pct": 0.17507717
+        },
+        "proj": {
+          "calls_per_graph": 24,
+          "mean_cycles": 8650709.0,
+          "share_pct": 4.76314032
+        },
+        "query": {
+          "calls_per_graph": 24,
+          "mean_cycles": 7609016.625,
+          "share_pct": 4.18957728
+        },
+        "res": {
+          "calls_per_graph": 24,
+          "mean_cycles": 4675890.375,
+          "share_pct": 2.57457764
+        },
+        "up": {
+          "calls_per_graph": 24,
+          "mean_cycles": 30755111.0,
+          "share_pct": 16.93397725
+        },
+        "value": {
+          "calls_per_graph": 24,
+          "mean_cycles": 7572603.625,
+          "share_pct": 4.16952803
+        },
+        "y": {
+          "calls_per_graph": 24,
+          "mean_cycles": 6888259.25,
+          "share_pct": 3.79272328
+        }
+      },
+      "plan": "meta.json",
+      "tokens_per_vector": 1023,
+      "warmup_vectors": 2
+    }
+  ],
+  "dd_experiments": {
+    "txn_opt": {
+      "scope": "24-layer unmasked encoder, synthetic BF16 activation, no tokenization or HTTP",
+      "warmup": 3,
+      "runs": 64,
+      "off_mean_ms": 88.3026,
+      "on_mean_ms": 88.1794,
+      "same_bytes": true
+    },
+    "workers": {
+      "scope": "96 distinct pretokenized 1024-token inputs, independent native workers, aggregate throughput without HTTP",
+      "one_tokens_s": 10928.05,
+      "two_tokens_s": 11080.88,
+      "same_bytes": true
+    },
+    "group_rows": {
+      "scope": "Six sequences of output projection, residuals, norms and FFN with independent synthetic rows. No attention. Eight profiled executions.",
+      "rows": [
+        1024,
+        4096,
+        8192
+      ],
+      "mean_ms": [
+        14.5475,
+        56.6293,
+        111.092
+      ],
+      "reordered_output_same_bytes": true
+    },
+    "shim_dma": {
+      "scope": "Static estimate for 24 full layers including DMA repeats. No measurement of physical DRAM traffic.",
+      "read_bytes": 3063939072,
+      "write_bytes": 704692224,
+      "ffn_down_bytes_per_layer": 54788096
+    }
+  },
+  "isolated_ffn_down": {
+    "scope": "One matrix product before bias. Pre-encoded BFP16EBS8 inputs and weights. BF16 output. Includes XRT start + wait only. No HTTP, packing or conversion time.",
+    "source": "Gufo bfpgemm.cc at dc03951054e7cb77d560ea2ea920557678127599, adapted MLIR-AIE 1.3.1 host and schedule.",
+    "peano": "22",
+    "mkn": [
+      1024,
+      4096,
+      1024
+    ],
+    "tile_mkn": [
+      128,
+      64,
+      128
+    ],
+    "input": "First 1022 content tokens of docs/models.md plus boundaries. Activations from dynamic ONNX FP32.",
+    "warmup": 1,
+    "repeats_per_matrix": 80,
+    "layers": [
+      {
+        "layer": 0,
+        "median_us": 362.07,
+        "tops": 23.7245,
+        "cosine_fp32": 0.99993077,
+        "min_row_cosine_fp32": 0.99972751
+      },
+      {
+        "layer": 11,
+        "median_us": 361.784,
+        "tops": 23.7432,
+        "cosine_fp32": 0.99991022,
+        "min_row_cosine_fp32": 0.99982732
+      },
+      {
+        "layer": 23,
+        "median_us": 363.282,
+        "tops": 23.6454,
+        "cosine_fp32": 0.99995171,
+        "min_row_cosine_fp32": 0.99980008
+      }
+    ],
+    "switch_test": {
+      "scope": "Separate processes. One DD encoder block and one independent FFN matrix on XRT, alternating sequentially. 24 pairs per phase. No tensors exchanged.",
+      "dd_median_us_before_after": [
+        4238.5,
+        4270.5
+      ],
+      "ffn_median_us_before_after": [
+        408.8,
+        378.1
+      ],
+      "alternating_pair_median_us": 8745.8,
+      "estimated_pair_overhead_us": 4097.76
+    }
+  },
+  "resident": {
+    "firmware": "1.1.2.64",
+    "mlir_aie": "1.4.5",
+    "peano": "22",
+    "sha256": {
+      "bge_1024.bin": "48b784d501b291488eb4f14b9fbba56932f94ff0e43553f13f243cb35d740f46",
+      "bge_1024_plan.txt": "136652f301b623336965471c6dc14ab26509b99325d6a296c8dd2b38c4d2e71b",
+      "blocks.bin": "2c74dd5e5189d35c451901816933a4e5d94ba61a9f35e8ce1209fa7a4e35eda8",
+      "params.bin": "400a229fa2a9b2b2c177bce62125c0dbcaa6c4ffde9e469a44c0250f2753ef3a",
+      "aie_pdi": "aa260f11e2866e33e30b6a8116593d47b6014a0743d9458fe172d69a87d2afd6"
+    },
+    "scope": "Rust RWR4, all 24 layers. One XRT call for 577..1024 tokens. Dynamic Dispatch mixed for 2..575 and plain576 for exactly 576. Physical 1024-row XRT activations with right masking in attention.",
+    "http": [
+      {
+        "batch": 16,
+        "cache_hits": 0,
+        "concurrency": 4,
+        "dispatch_ms_per_vector": 64.20074572,
+        "first_request_s": 8.32647824,
+        "full": 720,
+        "http_p50_ms": 3984.759784,
+        "http_p95_ms": 5222.88430119,
+        "input_tokens": 737280,
+        "input_tokens_s": 15454.40915158,
+        "masked": 0,
+        "mixed": 0,
+        "plain576": 0,
+        "prepare_ms_per_vector": 1.41461702,
+        "profile": "bge-m3:cls1024",
+        "provider": "XRT AIE2P",
+        "requests": 45,
+        "resident_masked": 0,
+        "seconds": 47.7067737,
+        "vectors": 720,
+        "warmup_vectors": 16,
+        "quality": {
+          "reference": "dynamic ONNX FP32",
+          "vectors": 45,
+          "cosine": {
+            "min": 0.995548,
+            "median": 0.997158,
+            "three_full_documents": [
+              0.99819905,
+              0.99846566,
+              0.99863225
+            ]
+          },
+          "suffix_l2": {
+            "cpu": 0.44632,
+            "npu": 0.445469
+          },
+          "answer_ranks": {
+            "cpu_to_cpu": [
+              1,
+              1,
+              1,
+              1,
+              3,
+              1,
+              1,
+              3,
+              1,
+              1,
+              3,
+              3
+            ],
+            "npu_to_npu": [
+              1,
+              1,
+              1,
+              1,
+              3,
+              1,
+              1,
+              2,
+              1,
+              1,
+              3,
+              3
+            ],
+            "npu_to_cpu": [
+              1,
+              1,
+              1,
+              1,
+              3,
+              1,
+              1,
+              3,
+              1,
+              1,
+              3,
+              3
+            ]
+          }
+        },
+        "note": "High background load observed on this host during the series. Includes quality verification after the timed run."
+      },
+      {
+        "batch": 16,
+        "cache_hits": 0,
+        "concurrency": 4,
+        "dispatch_ms_per_vector": 54.0941669,
+        "first_request_s": 5.09023835,
+        "full": 720,
+        "http_p50_ms": 3532.368029,
+        "http_p95_ms": 3658.477754,
+        "input_tokens": 737280,
+        "input_tokens_s": 18410.27950253,
+        "masked": 0,
+        "mixed": 0,
+        "plain576": 0,
+        "prepare_ms_per_vector": 1.08448201,
+        "profile": "bge-m3:cls1024",
+        "provider": "XRT AIE2P",
+        "requests": 45,
+        "resident_masked": 0,
+        "seconds": 40.04719211,
+        "vectors": 720,
+        "warmup_vectors": 16
+      },
+      {
+        "batch": 16,
+        "cache_hits": 0,
+        "concurrency": 4,
+        "dispatch_ms_per_vector": 53.66723489,
+        "first_request_s": 5.19365913,
+        "full": 0,
+        "http_p50_ms": 3514.12734151,
+        "http_p95_ms": 3526.78920205,
+        "input_tokens": 163680,
+        "input_tokens_s": 18580.6974699,
+        "masked": 0,
+        "mixed": 0,
+        "plain576": 0,
+        "prepare_ms_per_vector": 0.868973,
+        "profile": "bge-m3:cls1024",
+        "provider": "XRT AIE2P",
+        "requests": 10,
+        "resident_masked": 160,
+        "seconds": 8.80914187,
+        "vectors": 160,
+        "warmup_vectors": 16
+      },
+      {
+        "batch": 16,
+        "cache_hits": 0,
+        "concurrency": 4,
+        "dispatch_ms_per_vector": 50.64161736,
+        "first_request_s": 5.96499489,
+        "full": 0,
+        "http_p50_ms": 2907.0904205,
+        "http_p95_ms": 3328.607982,
+        "input_tokens": 55392,
+        "input_tokens_s": 11114.64893815,
+        "masked": 0,
+        "mixed": 0,
+        "plain576": 0,
+        "prepare_ms_per_vector": 0.70073182,
+        "profile": "bge-m3:cls1024",
+        "provider": "XRT AIE2P",
+        "requests": 6,
+        "resident_masked": 96,
+        "seconds": 4.98369317,
+        "vectors": 96,
+        "warmup_vectors": 16
+      },
+      {
+        "batch": 16,
+        "cache_hits": 0,
+        "concurrency": 4,
+        "dispatch_ms_per_vector": 54.24842423,
+        "first_request_s": 5.70428226,
+        "full": 0,
+        "http_p50_ms": 3097.56686,
+        "http_p95_ms": 3560.98732976,
+        "input_tokens": 55296,
+        "input_tokens_s": 10403.59657345,
+        "masked": 0,
+        "mixed": 0,
+        "plain576": 96,
+        "prepare_ms_per_vector": 0.57223418,
+        "profile": "bge-m3:cls1024",
+        "provider": "AMD Dynamic Dispatch",
+        "requests": 6,
+        "resident_masked": 0,
+        "seconds": 5.31508499,
+        "vectors": 96,
+        "warmup_vectors": 16
+      },
+      {
+        "batch": 16,
+        "cache_hits": 0,
+        "concurrency": 4,
+        "dispatch_ms_per_vector": 73.91301171,
+        "first_request_s": 4.9636233,
+        "full": 0,
+        "http_p50_ms": 4182.053023,
+        "http_p95_ms": 4818.82868424,
+        "input_tokens": 49152,
+        "input_tokens_s": 6820.41401044,
+        "masked": 0,
+        "mixed": 96,
+        "plain576": 0,
+        "prepare_ms_per_vector": 0.62157025,
+        "profile": "bge-m3:cls1024",
+        "provider": "AMD Dynamic Dispatch",
+        "requests": 6,
+        "resident_masked": 0,
+        "seconds": 7.20660064,
+        "vectors": 96,
+        "warmup_vectors": 16
+      }
+    ],
+    "http_short_two_plan_control": [
+      {
+        "batch": 16,
+        "cache_hits": 0,
+        "concurrency": 4,
+        "dispatch_ms_per_vector": 99.67067665,
+        "first_request_s": 5.35435314,
+        "full": 0,
+        "http_p50_ms": 5660.4668405,
+        "http_p95_ms": 6479.0299975,
+        "input_tokens": 49152,
+        "input_tokens_s": 5077.19960871,
+        "masked": 96,
+        "prepare_ms_per_vector": 0.60926924,
+        "profile": "bge-m3:cls1024",
+        "provider": "AMD Dynamic Dispatch",
+        "requests": 6,
+        "seconds": 9.68092724,
+        "vectors": 96,
+        "warmup_vectors": 16
+      },
+      {
+        "batch": 16,
+        "cache_hits": 0,
+        "concurrency": 4,
+        "dispatch_ms_per_vector": 99.82566186,
+        "first_request_s": 5.36094958,
+        "full": 0,
+        "http_p50_ms": 5638.328048,
+        "http_p95_ms": 6454.14663774,
+        "input_tokens": 55296,
+        "input_tokens_s": 5700.02653961,
+        "masked": 96,
+        "prepare_ms_per_vector": 0.61707296,
+        "profile": "bge-m3:cls1024",
+        "provider": "AMD Dynamic Dispatch",
+        "requests": 6,
+        "seconds": 9.70100746,
+        "vectors": 96,
+        "warmup_vectors": 16
+      }
+    ],
+    "boundary_probe": {
+      "scope": "Native worker, distinct lengths made from one document prefix + EOS. Compared to dynamic FP32 using identical token IDs.",
+      "lengths": [
+        577,
+        578,
+        584,
+        600,
+        991,
+        992,
+        993,
+        1007,
+        1008,
+        1009,
+        1015,
+        1016,
+        1017,
+        1022,
+        1023,
+        1024
+      ],
+      "cosine_min": 0.9980302,
+      "cosine_median": 0.998455,
+      "worst_length": 1009
+    },
+    "dd_short_quality": {
+      "cosine": {
+        "dd_cpu": {
+          "median": 0.99727058,
+          "min": 0.99578208,
+          "min_by_length": {
+            "2": 0.99850881,
+            "4": 0.99696916,
+            "6": 0.99833286,
+            "7": 0.99833924,
+            "512": 0.99578208,
+            "575": 0.99702817,
+            "576": 0.99693429,
+            "577": 0.9966712,
+            "1024": 0.99627274
+          }
+        },
+        "trial_cpu": {
+          "median": 0.99727058,
+          "min": 0.99578208,
+          "min_by_length": {
+            "2": 0.99850881,
+            "4": 0.99696916,
+            "6": 0.99833286,
+            "7": 0.99833924,
+            "512": 0.99578208,
+            "575": 0.99702817,
+            "576": 0.99693429,
+            "577": 0.9966712,
+            "1024": 0.99627274
+          }
+        },
+        "trial_dd": {
+          "median": 1.0,
+          "min": 1.0,
+          "min_by_length": {
+            "2": 1.0,
+            "4": 1.0,
+            "6": 1.0,
+            "7": 1.0,
+            "512": 1.0,
+            "575": 1.0,
+            "576": 1.0,
+            "577": 1.0,
+            "1024": 1.0
+          }
+        }
+      },
+      "counts": {
+        "2": 1,
+        "4": 2,
+        "6": 1,
+        "7": 1,
+        "512": 3,
+        "575": 5,
+        "576": 5,
+        "577": 5,
+        "1024": 5
+      },
+      "suffix_l2": {
+        "575": {
+          "cpu": 0.16711767,
+          "dd": 0.17765465,
+          "trial": 0.17765465
+        },
+        "576": {
+          "cpu": 0.16641538,
+          "dd": 0.17790419,
+          "trial": 0.17790419
+        },
+        "577": {
+          "cpu": 0.1665405,
+          "dd": 0.17500268,
+          "trial": 0.17500268
+        },
+        "1024": {
+          "cpu": 0.41768086,
+          "dd": 0.43260506,
+          "trial": 0.43260506
+        }
+      }
+    },
+    "dd_short_quality_scope": "28 texts. Trial = optional short DD graphs plus original long DD. DD = original two plans. CPU = dynamic FP32. Rounded cosine values do not imply bitwise equality.",
+    "shim_dma": {
+      "scope": "Static estimate for 1024 rows from transaction descriptors including repeats. Physical DRAM traffic was not measured.",
+      "descriptors": 21424,
+      "read_bytes": 1767260160,
+      "write_bytes": 859832320
+    },
+    "experiments": {
+      "one_program_before_fused_qkv": {
+        "scope": "96 pretokenized 1024-token inputs, native worker, no HTTP. Fixed 1024, bounded scores before the final offset refinement.",
+        "tokens_s": 16823.014033,
+        "shim_dma_bytes": 2975285248
+      },
+      "full_length_only_xrt": {
+        "scope": "Earlier XRT implementation restricted to 1024, DD for every other length. Superseded by the masked release.",
+        "http": [
+          {
+            "batch": 16,
+            "cache_hits": 0,
+            "concurrency": 4,
+            "dispatch_ms_per_vector": 53.55146803,
+            "first_request_s": 6.38248695,
+            "full": 720,
+            "http_p50_ms": 3538.91933001,
+            "http_p95_ms": 3549.52362119,
+            "input_tokens": 737280,
+            "input_tokens_s": 18507.00408639,
+            "masked": 0,
+            "mixed": 0,
+            "plain576": 0,
+            "prepare_ms_per_vector": 1.27091901,
+            "profile": "bge-m3:cls1024",
+            "provider": "XRT AIE2P",
+            "requests": 45,
+            "seconds": 39.83789038,
+            "vectors": 720,
+            "warmup_vectors": 16,
+            "quality": {
+              "reference": "dynamic ONNX FP32",
+              "vectors": 45,
+              "cosine": {
+                "min": 0.995548,
+                "median": 0.997158,
+                "three_full_documents": [
+                  0.99819905,
+                  0.99846566,
+                  0.99863225
+                ]
+              },
+              "suffix_l2": {
+                "cpu": 0.44632,
+                "npu": 0.445469
+              },
+              "answer_ranks": {
+                "cpu_to_cpu": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  3,
+                  1,
+                  1,
+                  3,
+                  1,
+                  1,
+                  3,
+                  3
+                ],
+                "npu_to_npu": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  3,
+                  1,
+                  1,
+                  2,
+                  1,
+                  1,
+                  3,
+                  3
+                ],
+                "npu_to_cpu": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  3,
+                  1,
+                  1,
+                  3,
+                  1,
+                  1,
+                  3,
+                  3
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "all_lengths_xrt": {
+        "scope": "Experimental mask down to two input tokens. Rejected for losing one of 12 PDF top-3 hits.",
+        "cosine_min": 0.997623,
+        "npu_to_npu_top3": 11,
+        "cpu_to_cpu_top3": 12
+      },
+      "broadcast_kv": {
+        "scope": "96 pretokenized inputs per length, native worker incl. IPC, no HTTP. Smaller DMA volume was slower in this trial.",
+        "lengths": [
+          1024,
+          1023
+        ],
+        "released_tokens_s": [
+          18363.616261,
+          18531.077808
+        ],
+        "broadcast_tokens_s": [
+          17975.566355,
+          17927.325828
+        ],
+        "broadcast_shim_dma_bytes": 2287353856
+      }
+    },
+    "combined_probe": {
+      "scope": "35 prefixes from one PDF, boundary tokens retained. Dynamic ONNX FP32 with matching input IDs. Native Rust session RWR4, all routes. Ten repeated requests after route changes.",
+      "lengths": [
+        2,
+        3,
+        7,
+        8,
+        9,
+        15,
+        16,
+        17,
+        31,
+        32,
+        33,
+        127,
+        128,
+        255,
+        256,
+        511,
+        512,
+        575,
+        576,
+        577,
+        578,
+        584,
+        600,
+        991,
+        992,
+        993,
+        1007,
+        1008,
+        1009,
+        1015,
+        1016,
+        1017,
+        1022,
+        1023,
+        1024
+      ],
+      "cosine": [
+        0.9985088109970093,
+        0.9979752898216248,
+        0.9981073141098022,
+        0.9978649616241455,
+        0.9984176158905029,
+        0.9982210397720337,
+        0.9982990026473999,
+        0.9985641241073608,
+        0.9980320930480957,
+        0.9981092810630798,
+        0.9984949827194214,
+        0.9977455139160156,
+        0.9977376461029053,
+        0.9971070289611816,
+        0.9960541725158691,
+        0.9970798492431641,
+        0.9965412616729736,
+        0.9969383478164673,
+        0.9968252182006836,
+        0.9985550045967102,
+        0.9984422922134399,
+        0.9984592795372009,
+        0.9987072944641113,
+        0.9982656240463257,
+        0.9985016584396362,
+        0.9985285997390747,
+        0.9985421895980835,
+        0.9983951449394226,
+        0.9980301856994629,
+        0.9984733462333679,
+        0.9983507990837097,
+        0.9982784986495972,
+        0.9984506964683533,
+        0.9986737966537476,
+        0.9981990456581116
+      ],
+      "minimum": 0.9960541725158691,
+      "median": 0.9982784986495972,
+      "repeats_identical": true,
+      "warmups_drm_npu_ns": {
+        "mixed": 76060973,
+        "plain576": 54334021,
+        "resident_masked": 53105825,
+        "full": 53656215
+      }
+    },
+    "full_documents_probe": {
+      "scope": "Ten full inputs with identical tokens from three PDFs, separate resident XRT worker. Dynamic ONNX FP32 baseline.",
+      "min": 0.9979111,
+      "median": 0.9983973,
+      "suffix_l2": 0.44546875
+    }
+  }
+}

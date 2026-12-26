@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Offline BGE-M3 AIE2P build. All compilation and linking happen in private scratch.
+set -euo pipefail
+
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+
+[[ $# == 1 && -n "$1" ]] || fail "Usage: native/aie/build EMPTY_OUTPUT_DIRECTORY"
+[[ ! -L "$1" ]] || fail "Refusing a symbolic link as the output directory"
+out=$(realpath -m -- "$1")
+if [[ -e "$out" ]]; then
+    [[ -d "$out" ]] || fail "Expected an output directory"
+    contents=$(find "$out" -mindepth 1 -maxdepth 1 -print -quit)
+    [[ -z "$contents" ]] || fail "Output directory must be empty"
+fi
+src=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+[[ -n "${MLIR_AIE_VENV:-}" ]] || fail "Set MLIR_AIE_VENV to a virtual environment with mlir-aie 1.4.5"
+venv=$(realpath -m -- "$MLIR_AIE_VENV")
+sdk=$(realpath -m -- "${RYZEN_AI_INSTALLATION_PATH:-$HOME/opt/ryzenai-venv}")
+[[ -x "$venv/bin/python" ]] || fail "Missing MLIR-AIE Python interpreter"
+[[ -x "$sdk/bin/python" ]] || fail "Missing Ryzen AI SDK Python interpreter"
+unset PYTHONHOME PYTHONPATH
+export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+site=$("$sdk/bin/python" -IB -c 'import sysconfig; print(sysconfig.get_path("platlib"))')
+mlir=$("$venv/bin/python" -IB -c '
+from importlib.metadata import distribution
+d = distribution("mlir-aie")
+if d.version != "1.4.5":
+    raise SystemExit(f"Expected mlir-aie 1.4.5, found {d.version}")
+print(d.locate_file("mlir_aie"))
+')
+peano="$site/lnx64.o/tools/peano"
+[[ -x "$peano/bin/clang++" && -r "$site/include/aie_api/aie.hpp" ]] || fail "Missing SDK Peano or AIE API"
+[[ -x "$sdk/bin/xclbinutil" ]] || fail "Missing SDK xclbinutil"
+
+mkdir -p -- "$(dirname "$out")"
+work=$(mktemp -d -- "$(dirname "$out")/.aie-XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+mkdir out peano peano/bin
+export MLIR_AIE_INSTALL_DIR="$mlir" PEANO_INSTALL_DIR="$peano"
+export HOME="$work" TMPDIR="$work" XDG_CACHE_HOME="$work/.cache"
+export PATH="$venv/bin:$mlir/bin:$PATH"
+# Use the packager and libraries bundled together in the Ryzen AI SDK.
+unset XILINX_XRT
+"$venv/bin/python" -B "$src/bge.py" > bge.mlir
+"$peano/bin/clang++" --target=aie2p-none-unknown-elf -std=c++20 -O3 -fstack-size-section \
+    -fno-exceptions -fno-rtti -isystem "$site/include" -c "$src/bge.cc" -o bge.o
+
+# The SDK adds ELF metadata that MLIR-AIE 1.4.5 does not name in its linker
+# script. Assign just these sections, keeping all other orphan checks enabled.
+ln -s "$peano/bin/"{clang++,ld.lld,llc,llvm-nm,llvm-objdump,opt} peano/bin/
+cat > peano/memtable.ld <<'LINKER'
+SECTIONS {
+    .tctmemstrtab : { *(.tctmemstrtab) }
+    .tctmemtabl   : { *(.tctmemtabl) }
+    .tctmemtab    : { *(.tctmemtab) }
+}
+LINKER
+cat > peano/bin/clang <<'WRAPPER'
+#!/usr/bin/env bash
+exec "$PEANO_INSTALL_DIR/bin/clang" "$@" "-Wl,-T,$PWD/peano/memtable.ld"
+WRAPPER
+chmod +x peano/bin/clang
+"$mlir/bin/aiecc" --peano="$work/peano" --unified --dynamic-objFifos --get-npu-insts \
+    --get-xclbin --npu-insts-name=out/bge_1024.bin --xclbin-name=out/bge_1024.xclbin \
+    --xclbinutil-path="$sdk/bin/xclbinutil" --no-progress -j 2 bge.mlir
+
+sha256sum --check <<'HASHES'
+48b784d501b291488eb4f14b9fbba56932f94ff0e43553f13f243cb35d740f46  out/bge_1024.bin
+136652f301b623336965471c6dc14ab26509b99325d6a296c8dd2b38c4d2e71b  out/bge_1024_plan.txt
+HASHES
+[[ -s out/bge_1024.xclbin ]] || fail "Missing compiled XCLBIN"
+mv -T -- out "$out"
+printf 'Built BGE-M3 kernel in %s\n' "$out"

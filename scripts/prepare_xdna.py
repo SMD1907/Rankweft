@@ -5,6 +5,7 @@ import hashlib
 import math
 import multiprocessing
 import os
+import shutil
 from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,6 +18,7 @@ from hub_runtime.bulk import ROOT, model_dir
 from hub_runtime.xdna_tokenizer import save_tokenizer
 from scripts.onnx_profiles import load_dynamic
 from scripts.xdna_graph import build_layers, save_metadata
+from scripts.xdna_short import save_short_plans
 
 EMBEDDINGS = {
     'embeddings.word_embeddings.weight': (250002, 1024),
@@ -101,7 +103,25 @@ def read_weights(root):
     return weight, [offsets[key] for key in EMBEDDINGS]
 
 
-def export_worker(root, stage, output):
+def export_resident(root, target, program, digest, offsets):
+    """Attach the local XRT program to a staged export only after checking its DMA plan."""
+    from hub_runtime import xdna_resident
+    from scripts.xdna_pack import pack
+
+    target.mkdir()
+    for name in ('bge_1024.bin', 'bge_1024_plan.txt', 'bge_1024.xclbin'):
+        source = program / name
+        if source.is_symlink() or not source.is_file():
+            raise ValueError(f'Expected a local program file: {name}')
+        shutil.copyfile(source, target / name)
+    if xdna_resident.sha256(target / 'bge_1024.bin') != xdna_resident.TXN_SHA256:
+        raise ValueError('Unknown AIE2P DMA schedule')
+    if pack(root, target) != offsets:
+        raise ValueError('Embedding offsets changed during resident export')
+    xdna_resident.write_manifest(target, digest, offsets)
+
+
+def export_worker(root, stage, output, short_plans=False, resident_program=None):
     os.chdir(stage)
     data = root / 'onnx' / 'model.onnx_data'
     original = data.stat()
@@ -111,8 +131,12 @@ def export_worker(root, stage, output):
 
     graph = build_layers(weight, dd.sd.gemm_wts_shuffle, masked=True)
     save_metadata(dd, graph, stage, output)
+    if short_plans:
+        save_short_plans(stage)
     with data.open('rb') as stream:
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    if resident_program:
+        export_resident(root, stage / 'resident', resident_program, digest, offsets)
     current = data.stat()
     if not os.path.samestat(original, current) or current.st_ctime_ns != original.st_ctime_ns:
         raise ValueError('BGE-M3 weights changed during export')
@@ -125,10 +149,12 @@ def available_gib():
     return int(line.split()[1]) / 2**20
 
 
-def prepare(root, output):
+def prepare(root, output, *, short_plans=False, resident_program=None):
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
     root, output = root.resolve(), output.resolve()
+    if resident_program:
+        resident_program = resident_program.resolve(strict=True)
     if root in output.parents:
         raise ValueError('Keep the export outside the original model directory')
     if available_gib() < 4:
@@ -137,7 +163,7 @@ def prepare(root, output):
     with TemporaryDirectory(prefix='.xdna-', dir=output.parent) as tmp:
         stage = Path(tmp)
         worker = multiprocessing.get_context('spawn').Process(
-            target=export_worker, args=(root, stage, output)
+            target=export_worker, args=(root, stage, output, short_plans, resident_program)
         )
         worker.start()
         try:
@@ -161,8 +187,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--model-dir', type=Path, default=model_dir())
     parser.add_argument('--output', type=Path, default=ROOT / 'build/xdna-bge-m3')
+    parser.add_argument(
+        '--short-plans', action='store_true', help='Also export mixed.json and plain576.json for short inputs'
+    )
+    parser.add_argument(
+        '--resident-program',
+        type=Path,
+        help='Include a locally built native/aie/build program and packed weights',
+    )
     args = parser.parse_args()
-    print(prepare(args.model_dir, args.output))
+    print(
+        prepare(
+            args.model_dir, args.output, short_plans=args.short_plans, resident_program=args.resident_program
+        )
+    )
 
 
 if __name__ == '__main__':

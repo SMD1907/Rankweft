@@ -13,6 +13,7 @@ import numpy as np
 
 from hub_runtime.bulk import ROOT, model_dir
 from hub_runtime.contracts import DIMENSIONS
+from hub_runtime.xdna_plans import RESIDENT_ENV, RESIDENT_PROVIDER, counter_names, expected_route
 from scripts.bge_pdf_chunks import chunks
 from scripts.check_hardware import LOCAL_CONFIG, VITIS, require, server
 
@@ -66,11 +67,14 @@ def summary(before, after, count, tokens, wall):
     )
     if 'xdna' in after:
         delta = {k: v - before['xdna'][k] for k, v in after['xdna'].items()}
-        full = count if tokens == count * 1024 else 0
-        require((delta['full'], delta['masked']) == (full, count - full), 'Unexpected attention plan')
+        short = 'mixed' in delta
+        resident = 'resident_masked' in delta
+        route = expected_route(tokens // count, short, resident)
+        plans = counter_names(short, resident)
+        counters = {name: count if name == route else 0 for name in plans}
+        require(all(delta.get(k) == v for k, v in counters.items()), 'Unexpected attention plan')
         result.update(
-            full=full,
-            masked=count - full,
+            **counters,
             prepare_ms_per_vector=delta['prepare_ms'] / count,
             dispatch_ms_per_vector=delta['dispatch_ms'] / count,
         )
@@ -83,6 +87,8 @@ def measure(call, texts, args):
     cold = time.perf_counter() - start
     health = call('/v1/embeddings/health')
     provider = VITIS if args.vitis else 'AMD Dynamic Dispatch'
+    if not args.vitis and args.tokens > 576 and os.environ.get(RESIDENT_ENV):
+        provider = RESIDENT_PROVIDER
     require(
         health['location'] == 'local'
         and provider in health['providers']
@@ -163,16 +169,28 @@ def run(args, texts, digest, tok):
         require(state['state'] == 'unloaded', 'Unload failed')
     if args.verify:
         verify(checks, npu, candidates)
+    if args.profile_ops:
+        from .xdna_profile import profile_ops
+
+        # A fresh worker emits XRT markers independently of the timed HTTP run.
+        rows = [tok.encode(text).ids for text in texts[:8]]
+        profile = Path(os.environ['RANKWEFT_XDNA_PROFILE']).expanduser().resolve()
+        print(json.dumps({'operation_profile': profile_ops(model_dir(), profile, rows)}, sort_keys=True))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--corpus', type=Path, required=True, help='UTF-8 file or a directory of *.rst files')
-    parser.add_argument('--tokens', type=int, choices=(128, 256, 512, 1023, 1024), default=1024)
+    parser.add_argument(
+        '--tokens', type=int, choices=(128, 256, 512, 575, 576, 577, 1023, 1024), default=1024
+    )
     parser.add_argument('--count', type=int, default=720)
     parser.add_argument('--batch', type=int, default=16)
     parser.add_argument('--concurrency', type=int, default=4)
     parser.add_argument('--vitis', action='store_true', help='Measure the cached VitisAI profile instead')
+    parser.add_argument(
+        '--profile-ops', action='store_true', help='Collect eight extra XRT traces after HTTP'
+    )
     parser.add_argument('--verify', action='store_true', help='Compare with the dynamic CPU FP32 graph')
     parser.add_argument('--pdf-dir', type=Path, help='Use the 12-query PDF suite with --verify')
     args = parser.parse_args()
@@ -180,6 +198,8 @@ def main():
         parser.error('Require count 1..4096, batch 1..32 and concurrency 1..4')
     if args.pdf_dir and not args.verify:
         parser.error('--pdf-dir requires --verify')
+    if args.profile_ops and (args.vitis or os.environ.get(RESIDENT_ENV)):
+        parser.error('--profile-ops requires Dynamic Dispatch without resident XRT')
     files = sorted(args.corpus.rglob('*.rst')) if args.corpus.is_dir() else [args.corpus]
     data = '\n\n'.join(p.read_text(encoding='utf-8') for p in files)
     digest = hashlib.sha256(data.encode()).hexdigest()
