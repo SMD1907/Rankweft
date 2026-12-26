@@ -1,0 +1,40 @@
+{
+  "server": {
+    "runtime": "sdk",
+    "host": "127.0.0.1",
+    "port": 8767,
+    "threads": 8,
+    "api_token": null,
+    "admin_token": null
+  },
+  "embeddings": {
+    "backend": "npu",
+    "model_dir": "bge-m3"
+  },
+  "remote_embeddings": {
+    "url": null,
+    "token": null,
+    "wifi_ssid": null,
+    "profile": "bge-m3:cls1024",
+    "probe_seconds": 15,
+    "health_timeout": 1,
+    "request_timeout": 8,
+    "local_idle_seconds": 300
+  },
+  "reranker": {
+    "url": null
+  },
+  "flm": {
+    "idle_seconds": 300
+  },
+  "paddle": {
+    "enabled": false,
+    "python": ".venv-paddle-rocm/bin/python",
+    "idle_seconds": 300,
+    "startup_timeout": 180,
+    "max_num_seqs": 8,
+    "max_model_len": 8192,
+    "gpu_memory_utilization": 0.65
+  },
+  "models": {}
+}

@@ -1,0 +1,9 @@
+repos:
+  - repo: local
+    hooks:
+      - id: rankweft
+        name: Rankweft Linux checks
+        language: system
+        entry: ./scripts/check
+        pass_filenames: false
+        always_run: true

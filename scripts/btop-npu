@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Show the XDNA monitor beside the unmodified system btop.
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+session=ragctl-npu-monitor
+if ! tmux has-session -t "=$session" 2>/dev/null; then
+    tmux new-session -d -s "$session" -n monitor btop --update 2000
+    if ! tmux split-window -v -l 12 -t "=$session" python3 "$root/npu_watch.py"; then
+        tmux kill-session -t "=$session"
+        exit 1
+    fi
+    tmux select-pane -t "=$session" -U
+fi
+if [[ -n "${TMUX:-}" ]]; then
+    exec tmux switch-client -t "=$session"
+fi
+exec tmux attach-session -t "=$session"

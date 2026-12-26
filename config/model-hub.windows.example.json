@@ -1,0 +1,23 @@
+{
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8767,
+    "threads": 8,
+    "max_http_bytes": 33554432,
+    "api_token": null,
+    "admin_token": null
+  },
+  "embeddings": {
+    "backend": "cuda",
+    "model_dir": "bge-m3",
+    "idle_seconds": 1800,
+    "batch_size": 8,
+    "batch_tokens": 4096,
+    "batch_wait_ms": 3,
+    "max_pending": 4096,
+    "ram_cache": 1024,
+    "cuda_precision": "fp32",
+    "cuda_tf32": 1
+  },
+  "models": {}
+}

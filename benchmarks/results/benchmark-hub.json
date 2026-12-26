@@ -1,0 +1,32 @@
+{
+  "baseline": {
+    "model": "bge-m3:baseline",
+    "total": 256,
+    "batch": 16,
+    "concurrency": 4,
+    "requests": 16,
+    "seconds": 45.841,
+    "texts_per_second": 5.585,
+    "tokens_per_second": 1653.4,
+    "total_tokens": 75792,
+    "latency_p50_ms": 11352.6,
+    "latency_p95_ms": 11975.2,
+    "latency_p99_ms": 11975.2
+  },
+  "optimized": {
+    "model": "bge-m3:optimized",
+    "total": 256,
+    "batch": 16,
+    "concurrency": 4,
+    "requests": 16,
+    "seconds": 43.857,
+    "texts_per_second": 5.837,
+    "tokens_per_second": 1728.2,
+    "total_tokens": 75792,
+    "latency_p50_ms": 10933.2,
+    "latency_p95_ms": 11142.4,
+    "latency_p99_ms": 11142.4
+  },
+  "speedup": 1.045,
+  "cosine_one_text": 1.0
+}

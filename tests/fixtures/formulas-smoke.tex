@@ -1,0 +1,27 @@
+\documentclass{article}
+\usepackage{amsmath,fontspec}
+\setmainfont{DejaVu Serif}
+\title{Контрольная страница для OCR формул}
+\date{}
+\begin{document}
+\maketitle
+
+Закон Ома связывает напряжение, ток и сопротивление:
+\begin{equation}
+  I=\frac{U}{R}\tag{1}
+\end{equation}
+
+Среднее арифметическое измерений обозначено кириллическим индексом:
+\begin{equation}
+  x_{\text{ср}}=\frac{1}{n}\sum_{i=1}^{n} x_i\tag{2}
+\end{equation}
+
+Связь тока со временем задаётся системой:
+\begin{align}
+  I(t) &= I_0 e^{-t/\tau}, \notag\\
+  Q(t) &= \int_0^t I(s)\,ds. \tag{3}
+\end{align}
+
+Формулы содержат дробь, кириллицу в индексе, греческую букву,
+верхний индекс, интеграл и номера у правого края.
+\end{document}

@@ -1,0 +1,13 @@
+[Unit]
+Description=Rankweft Model Hub
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/opt/rankweft
+ExecStart=%h/opt/rankweft/run-model-hub
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
