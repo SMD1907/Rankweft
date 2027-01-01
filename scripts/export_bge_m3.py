@@ -86,7 +86,7 @@ def main():
     model = AutoModel.from_pretrained(
         args.checkpoint,
         local_files_only=True,
-        torch_dtype=torch.float32,
+        dtype=torch.float32,
         attn_implementation='eager',
         add_pooling_layer=False,
     ).eval()

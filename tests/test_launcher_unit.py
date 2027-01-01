@@ -326,6 +326,9 @@ def test_windows_installer_selects_cuda_only(tmp_path, monkeypatch, clean_env):
     install.install(env)
     commands = [call.args[0] for call in run.call_args_list]
     assert all('cpu' not in command for command in commands)
+    # The CUDA add-ons must not override the Hugging Face stack resolved by uv sync.
+    extras = next(command for command in commands if command[1:3] == ['pip', 'install'])
+    assert not any(arg.startswith(('huggingface-hub', 'transformers', 'tokenizers')) for arg in extras)
     cuda = next(arg for command in commands for arg in command if arg.startswith('onnxruntime-gpu'))
     assert 'cuda,cudnn' in cuda and '>=' in cuda and '==' not in cuda
     assert any('CUDAExecutionProvider' in command[-1] for command in commands)

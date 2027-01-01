@@ -85,7 +85,6 @@ def install(path=None, version=None):
                 str(python),
                 'onnxruntime-gpu[cuda,cudnn]>=1.21,<2',
                 'onnx>=1.17,<2',
-                'huggingface-hub>=0.34,<1',
                 'sentencepiece',
             ],
             check=True,

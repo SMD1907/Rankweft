@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """OPTIONAL offline graph export. Requires original BAAI/bge-m3 HF checkpoint.
 
-This is NOT run by the model server or its installer. Use an isolated Python
-export environment with torch, onnx, transformers 4.x. AMD NPU compilation
-compatibility and speed must be verified on the target machine.
+Use scripts/install-hub-export.sh to create the isolated export environment.
+Verify AMD NPU compilation and speed on the target machine.
 
 Examples:
   python -m scripts.export_hub_profiles --checkpoint /path/to/original/hf-checkpoint \

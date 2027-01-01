@@ -62,6 +62,10 @@ export MODEL_HUB_VENV
 
 ## Обновление
 
+После обновления исходников повторите `./rankweft install` в том же окружении. Для отдельного экспорта из PyTorch повторите `./scripts/install-hub-export.sh`. Обе команды используют версии библиотек Hugging Face из `uv.lock`. Окружение AMD SDK обновляется отдельно.
+
+При переходе с Transformers 4 на 5 токенизатор BGE-M3 может иначе обработать пробелы в конце текста или перед `</s>`. Если вы строили индекс с прежней версией, сравните число токенов в таких строках через [`/api/tokenize`](api.md#проверить-длину-и-получить-вектор) до и после обновления. Уже собранный профиль XRT использует сохранённый токенизатор.
+
 Вместо прежних `install.sh`, `run-model-hub` и `run-npu-server` используйте `./rankweft install`, `./rankweft serve --config model-hub.json` и `./rankweft standalone`. Прежний локальный запуск `scripts/run-local-npu.sh` заменяет `./rankweft`. В Windows вместо `run-model-hub.cmd` выполните `py -3 rankweft`.
 
 Если у вас уже есть служба, сверьте её `ExecStart` с [настройками systemd](model-hub.md#автозапуск). Обновление исходников не перезапускает службу.

@@ -12,8 +12,8 @@ if [[ ! -e "$venv" ]]; then
   touch "$venv/.hub-export-owned"
 fi
 [[ -f "$venv/.hub-export-owned" && ! -L "$venv/.hub-export-owned" && -f "$venv/pyvenv.cfg" ]] || { echo 'This venv was not created by the hub export installer. Refusing.' >&2; exit 1; }
-uv pip install --python "$venv/bin/python" \
-  'torch>=2.4,<3' 'transformers>=4.49,<5' 'onnx>=1.16,<2' \
-  'numpy>=2,<3' 'safetensors>=0.4' 'huggingface-hub>=0.34,<1'
+# Keep the tokenizer and model loader in sync with Rankweft without installing the HTTP server.
+uv export --project "$root" --locked --no-emit-project --no-default-groups --prune flask --prune waitress |
+  uv pip install --python "$venv/bin/python" -r - 'torch>=2.6,<3' 'onnx>=1.17,<2' 'safetensors>=0.4'
 uv pip check --python "$venv/bin/python"
 printf 'From the project root, run: "%s" -m scripts.export_hub_profiles --help\n' "$venv/bin/python"
