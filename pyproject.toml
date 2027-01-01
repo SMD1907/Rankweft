@@ -1,6 +1,6 @@
 [project]
 name = "rankweft"
-version = "1.0.0"
+version = "0.1.0"
 description = "Local model hub for BGE-M3 embeddings, reranking and generation on heterogeneous hardware"
 readme = "README.md"
 license = "Apache-2.0"
