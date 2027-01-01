@@ -3,14 +3,17 @@
 import os
 from contextlib import ExitStack
 from dataclasses import dataclass
+from functools import partial
 
 from .catalog import Registry, idle_settings, load_settings, validate_settings
 from .embedding_manager import EmbeddingHub
 from .flm import FlmHub
 from .http_backend import UpstreamError
 from .manager import HubBusy
+from .model_store import model_roots, prepare_embedding, prepare_flm, prepare_reranker
 from .paddle import PADDLE_MODEL, PaddleHub
 from .rank_manager import RANK_MODEL, SYSTEMD_MODEL, RerankHub, SystemdRerankHub
+from .rank_validation import validate_rank_request
 from .remote_embeddings import RemoteEmbeddings
 from .routing import EmbeddingRouter
 
@@ -87,6 +90,10 @@ class Hub:
         owner = self.registry.owner(name)
         if owner is None:
             raise UpstreamError(404, 'Reranker is disabled')
+        if name == RANK_MODEL:
+            _, documents, top_n = validate_rank_request({**body, 'model': RANK_MODEL})
+            if not documents or top_n == 0:
+                return {'model': RANK_MODEL, 'results': []}
         try:
             with owner.use(name, autoload=True) as engine:
                 return engine.rank({**body, 'model': RANK_MODEL})
@@ -120,12 +127,18 @@ def create_hub(
     default_idle = 1800 if embeddings_only else 300
     if wants_remote:
         default_idle = remote_options.get('local_idle_seconds', default_idle)
+    embedding_prepare = rank_prepare = None
+    if os.getenv('RANKWEFT_AUTO_PULL') == '1':
+        embedding_root, rank_root = model_roots(config)
+        embedding_prepare = partial(prepare_embedding, embedding_root)
+        rank_prepare = partial(prepare_reranker, rank_root)
     hub = manager or EmbeddingHub(
         root=embedding_options.get('model_dir'),
         backend='cuda' if embeddings_only else 'npu',
         engine_settings=embedding_options,
         idle_seconds=embedding_options.get('idle_seconds', default_idle),
         idle_overrides=idle,
+        preparer=embedding_prepare,
     )
     rank_url = rank_options.get('url', os.getenv('MODEL_HUB_RERANK_URL'))
     default_rank = SYSTEMD_MODEL if not embeddings_only and rank_url else RANK_MODEL
@@ -135,7 +148,12 @@ def create_hub(
         registry.add(
             'reranker',
             rerank_manager
-            or RerankHub(root=rank_options.get('model_dir'), idle_seconds=300, idle_overrides=idle),
+            or RerankHub(
+                root=rank_options.get('model_dir'),
+                idle_seconds=300,
+                idle_overrides=idle,
+                preparer=rank_prepare,
+            ),
         )
         registry.add('reranker_systemd', SystemdRerankHub(url=rank_url, idle_overrides=idle))
         registry.add(
@@ -145,6 +163,7 @@ def create_hub(
                 idle_seconds=config.get('flm', {}).get('idle_seconds'),
                 idle_overrides=idle,
                 settings=model_settings,
+                preparer=prepare_flm if os.getenv('RANKWEFT_AUTO_PULL') == '1' else None,
             ),
         )
         paddle = config.get('paddle', {})

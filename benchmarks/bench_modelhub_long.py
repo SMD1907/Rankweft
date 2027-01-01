@@ -5,7 +5,7 @@ Uses only Python's standard library. The hub loads models one by one. It measure
 *actual* input tokens, not estimated word counts, checks embedding dimensions,
 asserts no silent truncation, and tests rejection at context_limit+1.
 
-The current Model Hub exposes bge-m3:cls512. Longer contexts can be
+The Hub exposes bge-m3:cls512 and bge-m3:cls1024. Longer contexts can be
 measured only against a server that supplies them.
 """
 

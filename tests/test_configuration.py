@@ -36,8 +36,14 @@ def test_embeddings_launcher_selects_interpreter_before_loading_models(tmp_path,
         'EMBEDDING_VENV': str(tmp_path / 'isolated'),
         **options,
     }
-    launcher = Path(__file__).resolve().parents[1] / 'run-npu-server'
-    result = subprocess.run([launcher, '--check'], env=env, capture_output=True, text=True, check=False)
+    launcher = Path(__file__).resolve().parents[1] / 'rankweft'
+    result = subprocess.run(
+        [sys.executable, launcher, 'standalone', '--check'],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     assert result.returncode == 1
     assert str(tmp_path / expected / 'bin/python') in result.stderr
 
@@ -47,23 +53,60 @@ def test_embeddings_launcher_selects_interpreter_before_loading_models(tmp_path,
 def test_local_npu_launcher_uses_the_installed_profile(tmp_path, resident):
     root = tmp_path / 'local hub'
     (root / 'scripts').mkdir(parents=True)
-    source = Path(__file__).resolve().parents[1] / 'scripts/run-local-npu.sh'
-    launcher = shutil.copy(source, root / 'scripts')
+    source = Path(__file__).resolve().parents[1]
+    shutil.copy(source / 'rankweft', root)
+    shutil.copy(source / 'scripts/ryzen-env.sh', root / 'scripts')
+    shutil.copytree(
+        source / 'hub_runtime', root / 'hub_runtime', ignore=shutil.ignore_patterns('__pycache__')
+    )
+    (root / 'config').mkdir()
+    shutil.copy(source / 'config/local-npu.json', root / 'config')
+    fallback = root / '.venv/lib/python3.12/site-packages'
+    fallback.mkdir(parents=True)
+    isolated_python = root / '.venv/bin/python'
+    isolated_python.parent.mkdir()
+    isolated_python.write_text(f'#!/usr/bin/env python3\nprint({str(fallback)!r})\n')
+    isolated_python.chmod(0o755)
     profile = root / 'build/next'
     if resident:
         (profile / 'resident').mkdir(parents=True)
-    hub = root / 'run-model-hub'
-    hub.write_text(
-        '#!/bin/bash\n'
-        'printf "%s\\n" "$PWD" "$@" "${RANKWEFT_XDNA_PROFILE-}" "${RANKWEFT_XDNA_RESIDENT-}"\n'
-        'exit 42\n'
+    python = tmp_path / 'sdk' / 'bin' / 'python'
+    python.parent.mkdir(parents=True)
+    python.write_text(
+        '#!/usr/bin/env python3\n'
+        'import json, os, sys\n'
+        'if len(sys.argv) > 2 and sys.argv[1] == "-c" and "sysconfig" in sys.argv[2]:\n'
+        '    print("/fake/lib")\n'
+        'else:\n'
+        '    print(json.dumps({"args": sys.argv[1:], "profile": os.getenv("RANKWEFT_XDNA_PROFILE"), '
+        '"resident": os.getenv("RANKWEFT_XDNA_RESIDENT"), "fallback": os.getenv("RANKWEFT_FALLBACK_SITE")}))\n'
+        '    sys.exit(42)\n'
     )
-    hub.chmod(0o755)
-    env = {'PATH': os.environ['PATH'], 'RANKWEFT_XDNA_PROFILE': 'old', 'RANKWEFT_XDNA_RESIDENT': 'old'}
-    result = subprocess.run([launcher], cwd=tmp_path, env=env, capture_output=True, text=True)
+    python.chmod(0o755)
+    env = {
+        'PATH': os.environ['PATH'],
+        'HOME': str(tmp_path),
+        'RYZEN_AI_INSTALLATION_PATH': str(tmp_path / 'sdk'),
+        'XILINX_XRT': str(tmp_path / 'no-xrt'),
+        'RANKWEFT_XDNA_PROFILE': 'old',
+        'RANKWEFT_XDNA_RESIDENT': 'old',
+    }
+    result = subprocess.run(
+        [sys.executable, root / 'rankweft'], cwd=tmp_path, env=env, capture_output=True, text=True
+    )
     assert result.returncode == 42, result.stderr
-    expected = [str(profile), str(profile / 'resident')] if resident else ['', '']
-    assert result.stdout.splitlines() == [str(root), '--config', 'config/local-npu.json', *expected]
+    output = json.loads(result.stdout)
+    assert output['args'] == [
+        '-u',
+        '-m',
+        'hub_runtime.bootstrap',
+        'hub_runtime.app',
+        '--config',
+        str(root / 'config/local-npu.json'),
+    ]
+    assert output['profile'] == (str(profile) if resident else None)
+    assert output['resident'] == (str(profile / 'resident') if resident else None)
+    assert output['fallback'] == str(fallback)
 
 
 def test_file_configures_remote_route_and_model_settings(tmp_path, monkeypatch):
@@ -127,7 +170,7 @@ def test_cuda_launch_from_file_uses_bind_settings_and_api_token(tmp_path, monkey
     )
     create = Mock()
     monkeypatch.setattr('hub_runtime.app.create_server', create)
-    monkeypatch.setattr(sys, 'argv', ['model_hub.py', '--config', str(path)])
+    monkeypatch.setattr(sys, 'argv', ['rankweft', '--config', str(path)])
     main()
     (app,) = create.call_args.args
     assert create.call_args.kwargs == {
@@ -163,7 +206,7 @@ def test_launch_ignores_startup_warmup_even_for_old_systemd_command(tmp_path, mo
     monkeypatch.setattr('hub_runtime.app.create_server', create)
     monkeypatch.setenv('MODEL_HUB_PRELOAD', 'bge-m3:cls1024')
     monkeypatch.setattr(
-        sys, 'argv', ['model_hub.py', '--config', str(path), '--preload', 'bge-m3:cls1024', '--auto-preload']
+        sys, 'argv', ['rankweft', '--config', str(path), '--preload', 'bge-m3:cls1024', '--auto-preload']
     )
     main()
     (app,) = create.call_args.args
@@ -189,6 +232,24 @@ def test_windows_template_is_cuda_and_defaults_to_half_hour_idle(tmp_path):
         hub.close()
 
 
+def test_windows_pull_does_not_create_a_local_config(tmp_path, monkeypatch):
+    from hub_runtime import launch
+
+    templates = tmp_path / 'config'
+    templates.mkdir()
+    source = Path(__file__).resolve().parents[1] / 'config/model-hub.windows.example.json'
+    shutil.copy(source, templates)
+    monkeypatch.setattr(launch, 'ROOT', tmp_path)
+    monkeypatch.setattr(launch.sys, 'platform', 'win32')
+    selected, config = launch.configuration(None, create=False)
+    assert selected == tmp_path / 'model-hub.windows.json'
+    assert not selected.exists()
+    assert config['embeddings']['model_dir'] == str(tmp_path / 'bge-m3')
+    _, actual = launch.configuration(None)
+    assert selected.is_file()
+    assert actual == config
+
+
 def test_explicit_embedding_idle_overrides_backend_default():
     app = build_app(
         embeddings_only=True,
@@ -203,3 +264,11 @@ def test_explicit_embedding_idle_overrides_backend_default():
         assert hub.idle_seconds('bge-m3:cls512') == 60
     finally:
         hub.close()
+
+
+def test_user_services_run_from_the_linked_project():
+    folder = Path(__file__).resolve().parents[1] / 'config/systemd'
+    for name in ('rankweft', 'rankweft-npu', 'rankweft-embeddings'):
+        content = (folder / f'{name}.service').read_text()
+        assert 'ExecStart="%Y/../../rankweft"' in content
+        assert '%h/opt/' not in content

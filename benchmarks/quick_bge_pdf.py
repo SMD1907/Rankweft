@@ -31,9 +31,6 @@ PROBES = [
 def corpus_folder(folder=None):
     if folder is None:
         folder = ROOT / 'benchmarks' / 'corpus'
-        legacy = ROOT.parent / 'ragctl' / 'tests_data'
-        if not folder.exists() and legacy.is_dir():
-            folder = legacy
     missing = [stem + '.pdf' for stem, *_ in PROBES if not (folder / (stem + '.pdf')).is_file()]
     if missing:
         raise SystemExit(f'Missing PDFs in {folder}: {", ".join(missing)}. Supply --pdf-dir.')
@@ -100,9 +97,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         '--cpu-check', action='store_true', help='Check retrieval offline on dynamic CPU ONNX'
-    )
-    parser.add_argument(
-        '--apply', action='store_true', help='Compatibility flag; CLS512 is already the default'
     )
     parser.add_argument('--pdf-dir', type=Path, help='Directory with the three reference PDF files')
     args = parser.parse_args()

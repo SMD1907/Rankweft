@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 import os
+import signal
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 from flask import Flask, jsonify, request
 from waitress import serve
 
-from hub_runtime.reranking import MODEL_NAME, SEQ, VITIS, Reranker, start_session
+from hub_runtime.reranking import MODEL_NAME, SEQ, VITIS, Reranker
 
 from .api.access import command_body, local_admin
+from .model_store import prepare_standalone_embedding, prepare_standalone_reranker
+from .rank_validation import validate_rank_request
 from .standalone_embeddings import MODEL as EMBEDDING_NAME
 from .standalone_embeddings import BgeM3, register_embeddings
+from .standalone_ranker import LazyReranker
 
 _UNSET = object()
 
@@ -21,19 +26,31 @@ _UNSET = object()
 class ModelManager:
     """Only model lifetime and inference. No RAG, document ingestion or database."""
 
-    def __init__(self, root=None, embedder=None):
-        self.root = Path(
-            root or os.environ.get('NPU_EMBEDDING_DIR', str(Path(__file__).resolve().parents[1] / 'bge-m3'))
-        ).expanduser()
-        self.lock = threading.RLock()
+    def __init__(self, root=None, embedder=None, *, autoload=False, preparer=None):
+        self.root = (
+            Path(
+                root
+                or os.environ.get('NPU_EMBEDDING_DIR', str(Path(__file__).resolve().parents[1] / 'bge-m3'))
+            )
+            .expanduser()
+            .resolve()
+        )
+        self.lock = threading.Condition(threading.RLock())
+        self.cancelled = threading.Event()
+        self.autoload = autoload
+        self.preparer = preparer
         self.embedder = embedder
+        self.active = 0
+        self.switching = False
 
     def get_embedding(self):
-        with self.lock:
-            return self.embedder
+        return self.embedder
 
     def load_embedding(self, backend=_UNSET):
         with self.lock:
+            self.lock.wait_for(lambda: not self.switching or self.cancelled.is_set())
+            if self.cancelled.is_set():
+                raise RuntimeError('Standalone server is shutting down')
             # An empty load request keeps a live model or reuses the startup policy.
             if backend is _UNSET:
                 if self.embedder is not None:
@@ -43,39 +60,76 @@ class ModelManager:
                 raise ValueError('backend must be auto, cpu or npu')
             if self.embedder is not None and (backend == 'auto' or self.embedder.backend == backend):
                 return self.embedder
-            # Explicit model switch: release old worker before loading new multi-GB session.
-            old, self.embedder = self.embedder, None
-            if old is not None:
-                old.close()
             if backend == 'auto':
                 graph = Path(
                     os.environ.get('EMBEDDING_NPU_GRAPH', str(self.root / 'bge-m3.onnx'))
                 ).expanduser()
-                if graph.is_file():
-                    try:
-                        self.embedder = BgeM3(self.root, 'npu')
-                        return self.embedder
-                    except Exception as exc:
-                        print(f'[embeddings] NPU was not verified ({exc}); falling back to CPU', flush=True)
-                backend = 'cpu'
-            self.embedder = BgeM3(self.root, backend)
-            return self.embedder
+                backend = 'npu' if graph.is_file() else 'cpu'
+            self.switching = True
+            try:
+                if self.preparer:
+                    self.preparer(self.root, backend, self.cancelled)
+                self.lock.wait_for(lambda: not self.active or self.cancelled.is_set())
+                if self.cancelled.is_set():
+                    raise RuntimeError('Standalone server is shutting down')
+                # Prepare files before releasing a working model.
+                old, self.embedder = self.embedder, None
+                if old is not None:
+                    old.close()
+                self.embedder = BgeM3(self.root, backend)
+                return self.embedder
+            finally:
+                self.switching = False
+                self.lock.notify_all()
+
+    @contextmanager
+    def use_embedding(self):
+        with self.lock:
+            self.lock.wait_for(lambda: not self.switching or self.cancelled.is_set())
+            if self.cancelled.is_set():
+                raise RuntimeError('Standalone server is shutting down')
+            instance = self.embedder or (self.load_embedding() if self.autoload else None)
+            if instance is None:
+                raise RuntimeError('BGE-M3 embeddings are not loaded')
+            self.active += 1
+        try:
+            yield instance
+        finally:
+            with self.lock:
+                self.active -= 1
+                self.lock.notify_all()
 
     def unload_embedding(self):
         with self.lock:
-            old, self.embedder = self.embedder, None
-            if old is not None:
-                old.close()
-            return old is not None
+            self.lock.wait_for(lambda: not self.switching)
+            self.switching = True
+            try:
+                self.lock.wait_for(lambda: not self.active)
+                old, self.embedder = self.embedder, None
+                if old is not None:
+                    old.close()
+                return old is not None
+            finally:
+                self.switching = False
+                self.lock.notify_all()
+
+    def close(self):
+        self.cancelled.set()
+        self.unload_embedding()
 
 
-def create_app(tokenizer=None, session=None, inputs=(), providers=(), embedder=None, manager=None):
+def create_app(
+    tokenizer=None, session=None, inputs=(), providers=(), embedder=None, manager=None, rank_manager=None
+):
     app = Flask(__name__)
     app.config['MAX_CONTENT_LENGTH'] = int(os.environ.get('HTTP_MAX_BYTES', 32 * 1024 * 1024))
     if manager is None:
         manager = ModelManager(embedder=embedder)
-    register_embeddings(app, manager.get_embedding)
+    register_embeddings(app, manager)
     ranker = Reranker(tokenizer, session, inputs, providers)
+
+    def current_ranker():
+        return rank_manager.get() if rank_manager is not None else ranker if session is not None else None
 
     def admin_allowed():
         return local_admin(os.environ.get('MODEL_ADMIN_TOKEN'))
@@ -83,14 +137,15 @@ def create_app(tokenizer=None, session=None, inputs=(), providers=(), embedder=N
     @app.get('/v1/models')
     def models():
         instance = manager.get_embedding()
+        current = current_ranker()
         return jsonify(
             object='list',
             data=[
                 {
                     'id': MODEL_NAME,
                     'object': 'model',
-                    'loaded': session is not None,
-                    'backend': 'npu' if session is not None else None,
+                    'loaded': current is not None,
+                    'backend': 'npu' if current is not None else None,
                 },
                 {
                     'id': EMBEDDING_NAME,
@@ -107,10 +162,11 @@ def create_app(tokenizer=None, session=None, inputs=(), providers=(), embedder=N
         if model_id not in (MODEL_NAME, EMBEDDING_NAME):
             return jsonify(error='Unknown model'), 404
         instance = manager.get_embedding()
+        current = current_ranker()
         return jsonify(
             id=model_id,
             object='model',
-            loaded=(session is not None if model_id == MODEL_NAME else instance is not None),
+            loaded=(current is not None if model_id == MODEL_NAME else instance is not None),
             details=(instance.status() if model_id == EMBEDDING_NAME and instance else {}),
         )
 
@@ -142,21 +198,23 @@ def create_app(tokenizer=None, session=None, inputs=(), providers=(), embedder=N
     @app.get('/healthz')
     def health():
         instance = manager.get_embedding()
-        if session is None and instance is None:
+        current = current_ranker()
+        if current is None and instance is None:
             return jsonify(error='No loaded models'), 503
-        assigned = session is not None and VITIS in providers
+        active_providers = current.providers if current is not None else []
+        assigned = current is not None and VITIS in active_providers
         return jsonify(
             status='ok',
-            model=MODEL_NAME if session is not None else None,
+            model=MODEL_NAME if current is not None else None,
             npu_assigned=assigned,
-            providers=providers,
+            providers=active_providers,
             seq_length=SEQ,
             batch_size=1,
             reranker={
-                'loaded': session is not None,
+                'loaded': current is not None,
                 'model': MODEL_NAME,
                 'npu_assigned': assigned,
-                'providers': providers,
+                'providers': active_providers,
             },
             embeddings=instance.status() if instance else {'loaded': False},
         )
@@ -164,12 +222,18 @@ def create_app(tokenizer=None, session=None, inputs=(), providers=(), embedder=N
     @app.post('/v1/rerank')
     @app.post('/rerank')
     def rerank():
-        if session is None:
+        if session is None and rank_manager is None:
             return jsonify(error='Reranker is disabled'), 503
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             return jsonify(error='Expected JSON object'), 400
         try:
+            _, documents, top_n = validate_rank_request(body)
+            if not documents or top_n == 0:
+                return jsonify(model=MODEL_NAME, results=[])
+            if rank_manager is not None:
+                with rank_manager.use() as current:
+                    return jsonify(current.rank(body))
             return jsonify(ranker.rank(body))
         except ValueError as exc:
             return jsonify(error=str(exc)), 400
@@ -189,27 +253,34 @@ def main():
     if mode not in ('rerank', 'embeddings', 'both'):
         raise RuntimeError('NPU_SERVICE должен быть rerank, embeddings или both')
     print(f'[startup] service={mode} port={port}', flush=True)
-    manager = ModelManager()
-    if mode in ('embeddings', 'both'):
-        print(
-            '[startup] loading BGE-M3 (tokenizer + ONNX session + warmup); HTTP starts after this', flush=True
-        )
-        instance = manager.load_embedding()
-        print(
-            f'[embeddings] backend={instance.backend} providers={instance.providers} '
-            f'max_tokens={instance.max_tokens} max_batch={instance.max_batch}',
-            flush=True,
-        )
-    reranker = start_session() if mode != 'embeddings' else ()
-    print(f'[server] HTTP http://{host}:{port}/v1 (mode={mode})', flush=True)
-    # HTTP concurrency feeds a single, memory-bounded cross-request embedding worker.
-    serve(
-        create_app(*reranker, manager=manager),
-        host=host,
-        port=port,
-        threads=int(os.environ.get('HTTP_THREADS', '8')),
-        connection_limit=128,
+    auto_pull = os.getenv('RANKWEFT_AUTO_PULL') == '1'
+    manager = ModelManager(
+        autoload=mode in ('embeddings', 'both'),
+        preparer=prepare_standalone_embedding if auto_pull else None,
     )
+    ranker = (
+        LazyReranker(preparer=prepare_standalone_reranker if auto_pull else None)
+        if mode in ('rerank', 'both')
+        else None
+    )
+
+    def stop(signum, frame):
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, stop)
+    print(f'[server] HTTP http://{host}:{port}/v1 (mode={mode})', flush=True)
+    try:
+        serve(
+            create_app(manager=manager, rank_manager=ranker),
+            host=host,
+            port=port,
+            threads=int(os.environ.get('HTTP_THREADS', '8')),
+            connection_limit=128,
+        )
+    finally:
+        manager.close()
+        if ranker is not None:
+            ranker.close()
 
 
 if __name__ == '__main__':

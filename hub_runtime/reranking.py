@@ -12,6 +12,7 @@ from transformers import AutoTokenizer
 from .contracts import RANK_LENGTH as SEQ
 from .contracts import RANK_MODEL as MODEL_NAME
 from .npu_runtime import VITIS, open_session, verified_mixed_warmup
+from .rank_validation import validate_rank_request
 
 ROOT = Path(os.environ.get('NPU_MODEL_DIR', str(Path(__file__).resolve().parents[1] / 'model'))).expanduser()
 
@@ -75,22 +76,7 @@ class Reranker:
         self.session = None
 
     def rank(self, body):
-        query, documents = body.get('query'), body.get('documents')
-        if not isinstance(query, str) or not 1 <= len(query) <= 4096:
-            raise ValueError('query must be a non-empty string (<=4096 chars)')
-        if not isinstance(documents, list) or len(documents) > 256:
-            raise ValueError('documents must be a list (<=256 items)')
-        if body.get('model', MODEL_NAME) != MODEL_NAME:
-            raise ValueError('Unsupported model')
-        top_n = body.get('top_n')
-        if top_n is not None and (type(top_n) is not int or top_n < 0):
-            raise ValueError('top_n must be a non-negative integer')
-        plain_docs = []
-        for d in documents:
-            text = d if isinstance(d, str) else d.get('text') if isinstance(d, dict) else None
-            if not isinstance(text, str) or len(text) > 50000:
-                raise ValueError('document must be a string or {"text": string}, <=50000 chars')
-            plain_docs.append(text)
+        query, plain_docs, top_n = validate_rank_request(body)
         if top_n == 0:
             return {'model': MODEL_NAME, 'results': []}
         start = time.perf_counter()
@@ -123,5 +109,5 @@ class Reranker:
         if top_n is not None:
             result = result[:top_n]
         elapsed = round((time.perf_counter() - start) * 1000, 1)
-        print(f'[npu] rerank: docs={len(documents)}, runs={len(scores)}, time_ms={elapsed}', flush=True)
+        print(f'[npu] rerank: docs={len(plain_docs)}, runs={len(scores)}, time_ms={elapsed}', flush=True)
         return {'model': MODEL_NAME, 'results': result}

@@ -1,8 +1,8 @@
-# Отдельные серверы BGE на NPU
+# Отдельный сервер BGE в Linux
 
 [Установка](install.md) · [Полный Hub](model-hub.md) · [HTTP API](api.md#самостоятельные-службы)
 
-Лаунчер `./run-npu-server` в Linux загружает модели до открытия порта. Адрес ограничен loopback. Для ускоренного `cls1024` используйте [Hub с XRT](xdna-resident.md). Режим задаёт `NPU_SERVICE`.
+Команда `./rankweft standalone` в Linux открывает порт без загруженных моделей. По умолчанию первый запрос скачивает недостающие файлы и запускает нужную модель. Сервер принимает подключения только с локального компьютера. Для ускоренного `cls1024` используйте [Hub с XRT](xdna-resident.md). Режим задаёт `NPU_SERVICE`.
 
 | Режим | Порт | Что загружается |
 |---|---:|---|
@@ -10,57 +10,68 @@
 | `rerank` по умолчанию | 8765 | BGE Reranker на NPU |
 | `both` | 8765 | Обе модели в одном процессе SDK |
 
-## Запуск
+## Эмбеддинги на CPU
 
-По умолчанию сервер использует Ryzen AI SDK и требует NPU. Для отдельного эмбеддера скачайте статический граф AMD `bge-m3/bge-m3.onnx` с весами.
-
-```bash
-./install.sh --download-npu
-NPU_SERVICE=embeddings ./run-npu-server
-```
-
-Если уже подготовлен [статический профиль Hub](install.md#5-скачайте-обе-модели), укажите его вместо скачивания второго графа.
+Установите зависимости через `./rankweft install`. В Bash выполните следующие команды.
 
 ```bash
-EMBEDDING_NPU_GRAPH="$PWD/bge-m3/onnx/bge-m3-b1-s1024.onnx" NPU_SERVICE=embeddings ./run-npu-server
+./rankweft pull bge-m3:cpu
+NPU_SERVICE=embeddings EMBEDDING_BACKEND=cpu ./rankweft standalone
 ```
 
-Для ранкера подготовьте [веса и профиль 128](install.md#5-скачайте-обе-модели). Запустите один из вариантов в отдельном терминале.
+Этот режим использует динамический граф FP32. Максимальная длина входа составляет 8192 токена, включая служебные.
+
+## Запуск на NPU
+
+Для NPU нужен [Ryzen AI SDK](xdna-linux.md). Подготовьте профиль на 1024 токена и запустите сервер.
 
 ```bash
-NPU_SERVICE=rerank ./run-npu-server
-# Обе модели на NPU при наличии статического графа AMD
-NPU_SERVICE=both ./run-npu-server
+./rankweft pull bge-m3:cls1024
+NPU_SERVICE=embeddings ./rankweft standalone
 ```
 
-В [шаблоне systemd](../config/systemd/rankweft-embeddings.service.example) задано `EMBEDDING_BACKEND=npu`. Если NPU не пройдёт проверку при прогреве, запуск завершится ошибкой. Переход на CPU при ошибке загрузки возможен только при явном выборе `EMBEDDING_BACKEND=auto`. При ошибке инференса готовой сессии запрос не повторяется на другом устройстве.
+Для запуска с готовым графом AMD выполните `./rankweft pull bge-m3:standalone`. Сервер сначала ищет `bge-m3.onnx` в каталоге модели. При включённой автозагрузке и отсутствии этого файла он выбирает профиль на 1024 токена. Чтобы явно задать профиль, в том числе при `RANKWEFT_AUTO_PULL=0`, укажите `EMBEDDING_NPU_GRAPH`.
+
+```bash
+EMBEDDING_NPU_GRAPH="$PWD/bge-m3/onnx/bge-m3-b1-s1024.onnx" NPU_SERVICE=embeddings ./rankweft standalone
+```
+
+Для ранкера можно заранее выполнить `./rankweft pull bge-reranker`. Выберите одну из двух команд для порта 8765.
+
+```bash
+NPU_SERVICE=rerank ./rankweft standalone
+# Обе модели на NPU
+NPU_SERVICE=both ./rankweft standalone
+```
+
+В [службе systemd](../config/systemd/rankweft-embeddings.service) задано `EMBEDDING_BACKEND=npu`. Если NPU не пройдёт проверку при прогреве, запрос завершится ошибкой. В окружении SDK с `EMBEDDING_BACKEND=auto` сервер выбирает NPU при наличии указанного графа, иначе CPU. При ошибке загрузки или инференса запрос не повторяется на другом устройстве.
 
 ## Запросы к серверу эмбеддингов
 
 ```bash
 url=http://127.0.0.1:8766
-curl -fsS "$url/v1/embeddings/health"
 curl -fsS "$url/v1/embeddings" -H 'Content-Type: application/json' \
   -d '{"model":"BAAI/bge-m3","input":["Первый фрагмент","Второй фрагмент"],"encoding_format":"base64"}'
+curl -fsS "$url/v1/embeddings/health"
 ```
 
-Ответ содержит нормализованный вектор из 1024 float32 на строку. По умолчанию это JSON-массив. Для `base64` декодируйте [4096 байт little-endian](api.md#проверить-длину-и-получить-вектор).
+Ответ содержит нормализованный вектор из 1024 float32 на строку. Без параметра `encoding_format` сервер возвращает массив чисел. Для `base64` декодируйте [4096 байт little-endian](api.md#проверить-длину-и-получить-вектор).
 
-Запрос `load` без поля `backend` сохраняет текущую модель. После выгрузки он использует настройки запуска. При заданном `MODEL_ADMIN_TOKEN` добавьте `Authorization: Bearer …`.
+Запрос `load` без поля `backend` сохраняет текущую модель. После выгрузки следующий запрос снова загрузит её с настройками запуска. При заданном `MODEL_ADMIN_TOKEN` добавьте `Authorization: Bearer …`.
 
 ```bash
 curl -fsS -X POST "$url/admin/embeddings/unload"
-curl -fsS "$url/admin/embeddings/load" -H 'Content-Type: application/json' -d '{"backend":"npu"}'
+curl -fsS "$url/admin/embeddings/load" -H 'Content-Type: application/json' -d '{}'
 ```
 
 ## Параметры
 
 | Переменная | По умолчанию | Назначение |
 |---|---:|---|
-| `NPU_PORT` | 8765 или 8766 | Порт лаунчера |
+| `NPU_PORT` | 8765 или 8766 | Порт сервера |
 | `NPU_EMBEDDING_DIR` | `./bge-m3` | Токенизатор и ONNX |
 | `NPU_MODEL_DIR` | `./model` | Ранкер |
-| `EMBEDDING_NPU_GRAPH` | `./bge-m3/bge-m3.onnx` | Статический граф NPU |
+| `EMBEDDING_NPU_GRAPH` | Автоматический выбор | Путь к статическому графу NPU |
 | `EMBEDDING_BATCH_WAIT_MS` | 3 | Ожидание группы, мс |
 | `EMBEDDING_MAX_TOKENS` | длина графа | Лимит одного входа с учётом служебных токенов |
 | `EMBEDDING_RAM_CACHE` | 1024 | Число векторов в памяти. Ноль отключает кэш |

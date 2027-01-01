@@ -35,13 +35,31 @@ class FlmProcess(GenerationProcess):
 
 
 class FlmHub(GenerationHub):
-    def __init__(self, factory=FlmProcess, *, idle_seconds=None, idle_overrides=None, settings=None):
+    def __init__(
+        self, factory=FlmProcess, *, idle_seconds=None, idle_overrides=None, settings=None, preparer=None
+    ):
         if idle_seconds is None:
             idle_seconds = int(os.getenv('MODEL_HUB_FLM_IDLE_SECONDS', '300'))
         if idle_seconds <= 0:
             raise ValueError('MODEL_HUB_FLM_IDLE_SECONDS must be positive')
-        super().__init__(factory=factory, idle_seconds=idle_seconds, idle_overrides=idle_overrides)
+        self._prepared_models = set()
+
+        def prepare(spec, cancelled):
+            preparer(spec, cancelled)
+            self._prepared_models.add(spec.name)
+
+        super().__init__(
+            factory=factory,
+            idle_seconds=idle_seconds,
+            idle_overrides=idle_overrides,
+            preparer=prepare if preparer else None,
+        )
         self.settings = settings or {}
+
+    def _needs_prepare(self, spec):
+        return super()._needs_prepare(spec) or (
+            self._preparer is not None and spec.name not in self._prepared_models
+        )
 
     def catalog(self):
         executable = shutil.which('flm')

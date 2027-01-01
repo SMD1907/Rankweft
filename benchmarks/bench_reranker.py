@@ -5,7 +5,7 @@
 Не загружает ONNX-файлы напрямую и не требует сторонних Python-пакетов.
 
 Запуск сервера из каталога проекта:
-    NPU_SERVICE=rerank ./run-npu-server
+    NPU_SERVICE=rerank ./rankweft standalone
 
 Бенчмарк (из корня проекта):
     python3 -m benchmarks.bench_reranker
@@ -262,7 +262,7 @@ def main() -> int:
         return 1
     except (URLError, OSError, RuntimeError, ValueError) as exc:
         print(f'ОШИБКА: {exc}', file=sys.stderr)
-        print('Проверьте запуск: NPU_SERVICE=rerank ./run-npu-server', file=sys.stderr)
+        print('Проверьте запуск: NPU_SERVICE=rerank ./rankweft standalone', file=sys.stderr)
         return 1
     return 0
 

@@ -4,7 +4,7 @@ Description=Rankweft local NPU server
 [Service]
 Type=exec
 # Link this unit from the checkout so %Y resolves to its config/systemd directory.
-ExecStart=/usr/bin/bash "%Y/../../scripts/run-local-npu.sh"
+ExecStart="%Y/../../rankweft"
 Restart=on-failure
 RestartSec=5
 

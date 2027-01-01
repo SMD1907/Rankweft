@@ -1,14 +1,10 @@
-# Настройка Rankweft Model Hub
+# Настройка Hub
 
-Основная служба на Linux слушает `127.0.0.1:8767`. Все модели загружаются по требованию. При отсутствии `bge-m3/bulk-defaults.json` локальный профиль по умолчанию — `bge-m3:cls512`. Для `bge-m3:cls1024` указывайте имя явно. Оба возвращают 1024 числа. См. [API](api.md), [механизмы ускорения](models.md) и [доступ к данным](../.github/SECURITY.md).
+В Linux команда `./rankweft` читает [локальные настройки NPU](../config/local-npu.json) и слушает `127.0.0.1:8877`. Дальше используется отдельный файл `model-hub.json` на порту `8767`. Для CPU см. [отдельный сервер](standalone.md), для NVIDIA см. [Windows и CUDA](windows-cuda.md).
 
-Для ускорения локального `bge-m3:cls1024` на Strix Point доступны [XRT AIE2P](xdna-resident.md) и [AMD Dynamic Dispatch](xdna.md). Оба сохраняют имена профилей, API и приоритет настроенного удалённого маршрута. Далее описан штатный путь VitisAI.
+## Файлы моделей
 
-## Установка и файлы
-
-Установка с нуля для [Ubuntu 24.04](install.md) и [CachyOS или Arch Linux](xdna-linux.md). Для запуска одного семейства доступен [отдельный NPU-сервер](standalone.md).
-
-Лаунчер ищет SDK в `~/opt/ryzenai-venv`, XRT в `/opt/xilinx/xrt`. Пути переопределяют `RYZEN_AI_INSTALLATION_PATH`, `XILINX_XRT` и `RYZENAI_COMPAT_DIR`. Каталог экспорта BGE-M3 задают `--model-dir` или `NPU_EMBEDDING_DIR`.
+[Установите зависимости и подготовьте модели](install.md). В таблице приведены пути для стандартных каталогов. Если вы меняли `model_dir`, ищите файлы внутри выбранного каталога.
 
 | Файл относительно корня | Назначение |
 |---|---|
@@ -21,81 +17,69 @@
 
 ## Запуск
 
+Выполните из корня проекта в Bash. Если у вас уже есть файл настроек, сверьте его с [шаблоном](../config/model-hub.example.json).
+
 ```bash
-cp -n config/model-hub.example.json model-hub.json
+test -e model-hub.json || cp config/model-hub.example.json model-hub.json
 chmod 600 model-hub.json
-./run-model-hub
+./rankweft serve --config model-hub.json
 ```
 
-В другом терминале выполните `curl -fsS http://127.0.0.1:8767/api/status`. Модели должны быть выгружены. Первый запрос запускает компиляцию и прогрев. Для явной загрузки используйте `POST /api/load`. Флаг `--preload` принимается и игнорируется. Профиль Linux и ранкер по умолчанию выгружаются через 300 секунд простоя. Настройки из `--config путь.json` заменяют автоматический выбор файла. Относительные пути внутри JSON разрешаются от каталога файла. После правок перезапустите свой процесс.
+Во втором терминале проверьте `curl -fsS http://127.0.0.1:8767/api/status`. При старте список `models` пуст. Первый запрос к BGE скачивает недостающие файлы и запускает прогрев. Для явной загрузки используйте [POST /api/load](api.md#загрузить-дождаться-и-выгрузить). После изменения настроек перезапустите свой процесс.
 
 ### Автозапуск
 
-Для установки из [README](../README.md#8-запустите-сервер-в-фоне-через-systemd) на порту `8877` остановите ручной запуск клавишами `Ctrl+C` и выполните из корня проекта.
+Для пользовательской службы systemd выберите один файл.
+
+| Файл | Как запускает Rankweft |
+|---|---|
+| [rankweft-npu.service](../config/systemd/rankweft-npu.service) | Локальный Hub с настройками из `config/local-npu.json` |
+| [rankweft.service](../config/systemd/rankweft.service) | Hub с вашим `model-hub.json` в корне проекта |
+| [rankweft-embeddings.service](../config/systemd/rankweft-embeddings.service) | Отдельный сервер эмбеддингов на NPU |
+
+Сначала проверьте запуск в терминале и остановите этот экземпляр клавишами Ctrl+C. В примере выбрана новая служба. Если она уже подключена, проверьте её через `systemctl --user cat rankweft-npu.service` и пропустите `link`.
 
 ```bash
-systemctl --user enable --now "$PWD/config/systemd/rankweft-npu.service"
+unit=rankweft-npu.service
+systemctl --user link "$PWD/config/systemd/$unit"
+systemctl --user edit "$unit"
 ```
 
-Служба запускает тот же `scripts/run-local-npu.sh` с `config/local-npu.json`. При наличии `build/next/resident` скрипт выбирает XRT AIE2P для `cls1024`, иначе использует VitisAI. Оставьте файл службы внутри проекта.
+Файлы остаются в проекте. По [спецификатору %Y](https://man7.org/linux/man-pages/man5/systemd.unit.5.html) systemd определяет каталог исходного файла службы. В редакторе задайте фактический путь к SDK. Добавьте таким же способом `XILINX_XRT`, `MODEL_HUB_VENV`, `NPU_EMBEDDING_DIR` и `NPU_MODEL_DIR`, если меняли их. Проверьте, что службе доступен `python3`.
 
-Для собственного `model-hub.json` на порту `8767` используйте следующий вариант.
-
-Шаблон [rankweft.service.example](../config/systemd/rankweft.service.example)
-подходит для установки в `~/opt/rankweft`. При другом расположении
-измените `WorkingDirectory` и `ExecStart`.
+```ini
+[Service]
+Environment="RYZEN_AI_INSTALLATION_PATH=<полный путь к окружению SDK>"
+```
 
 ```bash
-mkdir -p ~/.config/systemd/user
-cp -n config/systemd/rankweft.service.example ~/.config/systemd/user/rankweft.service
 systemctl --user daemon-reload
-systemctl --user enable --now rankweft.service
+systemctl --user enable --now "$unit"
+systemctl --user is-active "$unit"
+curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:8877/api/version
 ```
 
-Один порт обслуживает один процесс Hub. Следующие команды нужны только для подключения внешнего клиента `ragctl` и меняют настройки этого клиента.
+Для `rankweft-npu.service` ожидаются `active` и JSON с `"product":"Rankweft"`. Для других служб подставьте их адрес и маршрут проверки. При сбое посмотрите `journalctl --user -u "$unit" -n 50 --no-pager`, исправьте настройки и выполните `systemctl --user restart "$unit"`. Для отключения автозапуска и остановки используйте `systemctl --user disable --now "$unit"`.
 
-```bash
-curl -fsS http://127.0.0.1:8767/api/load -H 'Content-Type: application/json' \
-  -d '{"model":"BAAI/bge-reranker-v2-m3","wait":true}'
-ragctl system config search --npu-url http://127.0.0.1:8767/v1
-ragctl system reranker check
-```
+## Удалённые эмбеддинги
 
-## Эмбеддинги на ПК с локальным резервом
-
-Сервер Windows поднимается по [инструкции для CUDA](windows-cuda.md).
-На Linux отредактируйте раздел `remote_embeddings` в `model-hub.json` и
-запустите `./run-model-hub`. Пример подключения по Ethernet.
+Настройте [CUDA-сервер](windows-cuda.md#доступ-с-другого-компьютера). В `model-hub.json` на Linux укажите его адрес без `/v1` и тот же токен. Подставьте имя своего узла и токен вместо примера. Текст и токен передаются по HTTP. [Ограничьте доступ](../.github/SECURITY.md).
 
 ```json
 {
   "remote_embeddings": {
-    "url": "http://192.168.1.50:8767",
-    "token": "ТОКЕН_С_WINDOWS",
+    "url": "http://gpu.example.org:8767",
+    "token": "ТОКЕН_СЕРВЕРА",
     "wifi_ssid": null
   }
 }
 ```
 
-Укажите IP ПК и токен. Адрес задаётся без `/v1`. При `url: null` хаб
-пользуется локальной моделью.
+При `url: null` Hub обрабатывает запросы локально. Если задан `wifi_ssid`, Hub проверяет имя сети через `nmcli`. Для Ethernet или VPN оставьте `null`.
 
-Хаб проверяет готовность `bge-m3:cls1024` на ПК в фоне. При указанном SSID
-для проверки текущей сети используется `nmcli` из NetworkManager.
-Задайте `wifi_ssid: null` для подключения по Ethernet или VPN. Health ПК должен подтвердить модель, профиль, предел токенов и
-совместимость CLS-вектора. При первой загрузке один общий фоновый probe может
-задержать запрос максимум на бюджет проверки. Последующие запросы используют
-результат проверки без отдельного вызова health. Запущенный CUDA-сервер
-может подтвердить наличие выгруженного профиля. Его поднимет первый
-запрос, для которого таймаут до ответа увеличивается минимум до 60 секунд.
+Hub отправляет текст на удалённый сервер только для профиля `remote_embeddings.profile`. Это относится и к `/api/tokenize`. Остальные профили выполняются локально. В фоне Hub проверяет модель, профиль, длину контекста и формат вектора удалённого сервера. Первый запрос может дождаться ответа на проверку. Следующие используют сохранённый результат. Для доступного, но ещё не загруженного профиля CUDA время ожидания первого ответа увеличивается как минимум до 60 секунд.
 
-Если ПК недоступен или запрос к нему оборвался, тот же запрос загружает
-локальный профиль и выполняется на NPU. Когда локальная модель в памяти,
-проверки ПК приостановлены. По умолчанию после 300 секунд без запросов модель выгружается
-и фоновые проверки возобновляются. Для немедленного перехода выгрузите её
-через `/api/unload` и дождитесь `remote_ready` в `/api/status`.
-Остальные профили выполняются локально. `/api/load` явно загружает модель
-на этом хабе. Для удалённого маршрута этот вызов перед индексацией не нужен.
+При недоступности сервера Hub попробует выполнить тот же запрос локально с тем же профилем. Ошибки входных данных возвращаются клиенту. Пока локальная модель в памяти, проверки приостановлены. Они возобновятся после выгрузки по таймеру или через `/api/unload`. Команда `/api/load` всегда загружает модель локально.
 
 | Настройка | Значение по умолчанию |
 |---|---|
@@ -105,41 +89,34 @@ ragctl system reranker check
 | `remote_embeddings.request_timeout` | 8 секунд на HTTP-операцию эмбеддинга |
 | `remote_embeddings.local_idle_seconds` | 300 секунд до выгрузки локального эмбеддера |
 
-`GET /api/status` показывает `embedding_route.state` и последнюю ошибку ПК.
-Успешные ответы на эмбеддинги содержат заголовок `X-Embedding-Location:
-remote` или `local`. Клиенты продолжают использовать
-`http://127.0.0.1:8767/v1` и имя `bge-m3:cls1024`.
+`GET /api/status` показывает `embedding_route.state` и последнюю ошибку маршрута. Заголовок `X-Embedding-Location` ответа на запрос эмбеддингов принимает значение `remote` или `local`. Клиент продолжает обращаться к Linux Hub.
 
 ## Настройки
-
-В [шаблоне](../config/model-hub.example.json) указаны значения для Linux.
-Скопируйте его в корень проекта как `model-hub.json`. Для произвольного
-пути используйте `./run-model-hub --config путь.json`.
 
 | Раздел | Параметры |
 |---|---|
 | `server` | `runtime` выбирает окружение `sdk` или `uv` на Linux. `host`, `port`, `threads` и `max_http_bytes` настраивают HTTP. `admin_token` защищает локальные операции управления. `api_token` используется в режиме CUDA для доступа по сети. |
 | `embeddings` | `backend`, `model_dir`, `cache_dir`, `idle_seconds` и параметры очереди `batch_size`, `batch_tokens`, `batch_wait_ms`, `max_pending`, `ram_cache`. Для CUDA доступны `cuda_precision` и `cuda_tf32`. NPU-профили имеют фиксированный физический batch. |
-| `remote_embeddings` | Адрес ПК, токен, профиль, SSID, интервалы и таймауты проверки. |
+| `remote_embeddings` | Адрес сервера, токен, профиль, SSID, интервалы и таймауты проверки. |
 | `reranker` | `model_dir` указывает каталог весов. `url` направляет запросы в самостоятельный ранкер. |
 | `flm` | `idle_seconds` задаёт таймер выгрузки FLM. |
-| `paddle` | Настройки [нативного PaddleOCR через ROCm](pdf-formulas.md#paddleocr-в-model-hub-на-radeon-880m), включая память, параллелизм и простой. |
+| `paddle` | Настройки [PaddleOCR через ROCm](pdf-formulas.md#paddleocr-в-hub), включая память, параллелизм и простой. |
 | `models` | Индивидуальный таймер выгрузки, время запуска FLM и регистрация дополнительных FLM-моделей. |
 
 ### Приоритеты и пределы
 
-Аргументы CLI `--host`, `--port`, `--threads` и `--embedding-backend` имеют приоритет над JSON. Для параметров с поддержкой окружения явное значение в JSON, включая допустимый `null`, перекрывает переменную. Пример — `remote_embeddings.url: null` отключает `MODEL_HUB_REMOTE_EMBED_URL`. Переменная `MODEL_HUB_CONFIG` указывает на словарь индивидуальных настроек моделей и используется только при отсутствии секции `models`. Для полного конфига используйте `--config`.
+Аргументы CLI `--host`, `--port`, `--threads` и `--embedding-backend` имеют приоритет над JSON. Для параметров с поддержкой окружения явное значение в JSON, включая допустимый `null`, перекрывает переменную. Например, `remote_embeddings.url: null` отключает `MODEL_HUB_REMOTE_EMBED_URL`. Переменная `MODEL_HUB_CONFIG` указывает на словарь индивидуальных настроек моделей и используется только при отсутствии секции `models`. Для полного конфига используйте `--config`.
 
 | Ключ | Допустимо | По умолчанию |
 |---|---|---|
 | `server.port`, `threads`, `max_http_bytes` | 1–65535, 1–64, 1–2147483647 | 8767, 8, 33554432 |
-| `embeddings.batch_size`, `batch_tokens`, `batch_wait_ms` | 1–256, 128–131072, 0–100 | 16, 8192, 3. В шаблоне CUDA — 8, 4096, 3 |
+| `embeddings.batch_size`, `batch_tokens`, `batch_wait_ms` | 1–256, 128–131072, 0–100 | 16, 8192, 3. Шаблон CUDA задаёт 8, 4096, 3 |
 | `embeddings.max_pending`, `ram_cache` | 1–65536, 0–65536 | 4096 и 1024. Ноль отключает RAM-кэш |
 | `embeddings.cuda_precision`, `cuda_tf32` | `fp32` или `fp16`, 0 или 1 | `fp32` и 1 |
 | `idle_seconds` | Больше 0, до 86400 секунд | Зависит от семейства. В `models` индивидуальное значение перекрывает общее, `null` отключает таймер |
 | `paddle.max_num_seqs`, `max_model_len`, `gpu_memory_utilization` | 1–32, 2048–131072, больше 0 и до 1 | 8, 8192, 0,65 |
 
-Параметры очереди без явного значения читаются также из `EMBEDDING_BATCH_SIZE`, `EMBEDDING_BATCH_TOKENS`, `EMBEDDING_BATCH_WAIT_MS`, `EMBEDDING_MAX_PENDING`, `EMBEDDING_RAM_CACHE`. Установка `EMBEDDING_MAX_TOKENS` ниже лимита запрошенного профиля остановит загрузку. Для свежего кэша эмбеддера задайте `embeddings.cache_dir`. Все поддержанные поля и проверки перечислены в [валидаторе](../hub_runtime/configuration.py).
+Если параметры очереди не заданы, Hub читает их из `EMBEDDING_BATCH_SIZE`, `EMBEDDING_BATCH_TOKENS`, `EMBEDDING_BATCH_WAIT_MS`, `EMBEDDING_MAX_PENDING`, `EMBEDDING_RAM_CACHE`. Установка `EMBEDDING_MAX_TOKENS` ниже лимита запрошенного профиля остановит загрузку. Для свежего кэша эмбеддера задайте `embeddings.cache_dir`. Все поддержанные поля и проверки перечислены в [валидаторе](../hub_runtime/configuration.py).
 
 ## Общий каталог и жизненный цикл
 
@@ -150,18 +127,17 @@ remote` или `local`. Клиенты продолжают использова
 | Ранкер через systemd | `bge-reranker:systemd` | `POST /v1/rerank` с указанием имени |
 | FLM | `qwen3vl-it:4b`, `minicpm-ocr:1.0` | `POST /v1/chat/completions`, `/v1/completions`, `/api/chat` или `/api/generate` |
 
-Один и тот же API доступен всем моделям. `/api/tags` и `/v1/models`
-показывают каталог, `/api/show?model=ИМЯ` показывает настройки и ошибку модели,
-`/api/load` и `/api/unload` принимают `{"model":"ИМЯ"}`. Задание возвращает
-ID для опроса `/api/jobs/ID`. Добавьте `"wait":true`, чтобы ждать результат
-в этом же вызове. Ручное управление доступно с loopback. При заданном
-`server.admin_token` передайте его в заголовке `Authorization: Bearer …`.
+Каталог доступен через `/api/tags` и `/v1/models`. Для конкретной модели используйте `/api/show?model=ИМЯ`. [Управление загрузкой](api.md#загрузить-дождаться-и-выгрузить) доступно с локального компьютера. При заданном `server.admin_token` передайте его в заголовке `Authorization: Bearer …`.
 
-По умолчанию запросы ранжирования запускают NPU-ранкер внутри Hub. Для
-`ragctl`, который проверяет `/health` перед ранжированием, загрузите ранкер
-через `/api/load` с `"wait":true`, если ранкер выгружен. После успешного прогрева `/health`
-содержит верхнеуровневые `model` и `npu_assigned`. URL для клиента —
-`http://127.0.0.1:8767/v1`.
+По умолчанию Hub запускает ранкер на NPU при первом запросе на ранжирование. Пустой список или `top_n=0` не требуют загрузки модели. Если клиент проверяет `/health` до отправки документов, загрузите ранкер заранее.
+
+```bash
+curl -fsS http://127.0.0.1:8767/api/load -H 'Content-Type: application/json' \
+  -d '{"model":"BAAI/bge-reranker-v2-m3","wait":true}'
+curl -fsS http://127.0.0.1:8767/health
+```
+
+После прогрева проверьте поля `model` и `npu_assigned` верхнего уровня.
 
 Для [внешнего ранкера](standalone.md) укажите `reranker.url`, например `http://127.0.0.1:8765/v1/rerank`. Тогда Hub по умолчанию направляет запросы в этот процесс. Вызовы `/health` и `/api/load` для `bge-reranker:systemd` проверяют готовность ранкера. Метод `/api/unload` освобождает подключение Hub. Внешний ранкер продолжает работать.
 
@@ -181,24 +157,15 @@ ID для опроса `/api/jobs/ID`. Добавьте `"wait":true`, чтоб�
 время ожидания готовности FLM после запуска процесса. Таймер простоя
 возобновляется после последнего запроса, включая закрытие потокового ответа.
 Чтобы добавить установленную FLM-модель, внесите её имя в этот файл со
-значением `{"engine":"flm","idle_seconds":300}`. При добавлении другого
-типа бэкенда реализуйте каталог `ModelSpec` и фабрику в менеджере
-из `hub_runtime/manager.py`, затем зарегистрируйте его в [create_hub](architecture.md).
-Управляющие маршруты и задания используют этот общий реестр.
+значением `{"engine":"flm","idle_seconds":300}`. [Регистрация нового семейства](architecture.md#как-расширить-систему) описана отдельно.
 
 ## Генерация и OCR через FLM
 
-Model Hub обслуживает `qwen3vl-it:4b` и `minicpm-ocr:1.0` на том же
-адресе `http://127.0.0.1:8767/v1`. [Установка и загрузка весов](install.md#генерация-и-ocr).
-Первый запрос в `/v1/chat/completions`, `/v1/completions`, `/api/chat` или
-`/api/generate` запускает дочерний FLM с `--pmode turbo`. Потоковые ответы передаются по мере
-поступления. После завершения последнего запроса модель остаётся в памяти
-на 5 минут (`flm.idle_seconds: 300`). Переключение между моделями FLM
-ждёт завершения активных запросов перед выгрузкой. Вложения для OCR можно
-передавать как `image_url` с base64 PNG в `/v1/chat/completions`. См. [извлечение формул из PDF](pdf-formulas.md).
+[Установите FLM](install.md#генерация-и-ocr). Если Hub нужен только для генерации, задайте `server.runtime` значение `uv`. Для работы BGE на NPU оставьте `sdk`.
+
+При первом обращении к модели Hub вызывает `flm pull`, если разрешена автозагрузка. Затем запускает `flm serve` с `--pmode turbo`. Для потокового ответа таймер простоя стартует после закрытия потока. По умолчанию FLM остаётся в памяти 300 секунд. Смена модели ждёт завершения активных запросов.
 
 ```bash
-python3 -m scripts.pdf_formulas extract document.pdf --profile minicpm --pages 3-5 -o formulas.tex
 curl -fsS http://127.0.0.1:8767/api/ps
 curl -fsS http://127.0.0.1:8767/api/load -H 'Content-Type: application/json' \
   -d '{"model":"minicpm-ocr:1.0","wait":true}'
@@ -206,15 +173,11 @@ curl -fsS http://127.0.0.1:8767/api/unload -H 'Content-Type: application/json' \
   -d '{"model":"minicpm-ocr:1.0","wait":true}'
 ```
 
-`/api/ps` показывает FLM и оставшееся время простоя в поле `flm`. Укажите
-имя FLM-модели для ручной выгрузки. Вызов `/api/unload` без имени управляет
-BGE-M3. FLM и BGE-M3 используют отдельные процессы и делят физический NPU.
-При нехватке аппаратных контекстов FLM возвращает ошибку, а подробности запуска
-видны в логах Model Hub. Для запуска Hub как прокси FLM задайте `server.runtime: "uv"`. Лаунчер выберет `.venv`.
+Поле `flm` в `/api/ps` показывает состояние и остаток времени до выгрузки. Укажите имя модели при ручной выгрузке. Без имени Hub выгрузит эмбеддер. FLM и BGE работают в разных процессах на одном NPU. При нехватке аппаратных контекстов проверьте журнал Hub. [Запросы к генератору](api.md#генерация) и [извлечение формул из PDF](pdf-formulas.md).
 
 ## Необязательная интеграция с ragctl
 
-Пример секции `embeddings` в `~/.local/share/ragctl/haiku.rag.yaml` для клиента `ragctl`.
+В настройках клиента укажите адрес Hub с `/v1` и имя профиля из каталога. Пример для `cls1024` в YAML.
 
 ```yaml
 embeddings:
@@ -227,11 +190,14 @@ embeddings:
     multimodal: false
 ```
 
-Для нарезки длинных фрагментов установите `processing.chunk_size: 1024`.
-Для существующих коллекций `haiku-rag --config ~/.local/share/ragctl/haiku.rag.yaml
---db-name ИМЯ rebuild --rechunk` заново нарежет сохранённые документы Docling
-и пересчитает эмбеддинги. `rebuild --embed-only` оставляет прежнюю нарезку.
-Перед пересборкой сохраните резервную копию индекса и остановите фоновую запись.
+Значение `processing.chunk_size` выбирайте с запасом на служебные токены. Проверяйте фактическую длину через `/api/tokenize`. При смене профиля проверьте поиск на отдельной коллекции. В клиенте `rebuild --embed-only` сохраняет прежнюю нарезку, `rebuild --rechunk` создаёт новые фрагменты. Перед пересборкой сохраните копию индекса и остановите фоновую запись.
+
+Для работы с ранкером сначала [загрузите его и проверьте состояние](#общий-каталог-и-жизненный-цикл). Если ваша версия `ragctl` поддерживает эти команды, первая изменит адрес ранкера в настройках клиента, вторая проверит подключение.
+
+```bash
+ragctl system config search --npu-url http://127.0.0.1:8767/v1
+ragctl system reranker check
+```
 
 ## Короткая проверка и обработка PDF
 
@@ -239,22 +205,23 @@ embeddings:
 нарезки 240 и 512 на 12 страницах. Передайте `--pdf-dir` с [контрольными PDF](models.md). Отчёт сохраняется
 в `bge-m3/benchmarks/quick-bge-cls512.json`.
 
+Для обработки своего PDF с текстовым слоем установите `pdftotext` из Poppler. Подставьте имя файла вместо `book.pdf`. Выберите свободные имена для выходных файлов.
+
 ```bash
 set -o pipefail
 .venv/bin/python -m scripts.bge_pdf_chunks book.pdf --source-map pages.jsonl |
-  python3 -m scripts.npu_bulk > vectors.jsonl
+  python3 -m scripts.npu_bulk --url http://127.0.0.1:8767 > vectors.jsonl
 ```
 
 Клиент по умолчанию отправляет пакеты по 16 фрагментов с параллелизмом 4.
 На выходе одна JSON-строка с base64-вектором на фрагмент, в порядке входа.
 Карта источников хранит номера страниц и интервалы символов после
-нормализации пробелов. Из PDF извлекается текстовый слой с помощью
-`pdftotext`. Перекрытие соседних фрагментов составляет 24 токена.
+нормализации пробелов. Перекрытие соседних фрагментов составляет 24 токена.
 
 ## Мониторинг AMD XDNA
 
 На хосте запустите `./scripts/btop-npu` для двух панелей tmux. Верхняя панель
-показывает обычный btop, нижняя — активность XDNA. Отдельно нижнюю панель
+показывает обычный btop, нижняя показывает активность XDNA. Отдельно нижнюю панель
 можно запустить командой `python3 -m scripts.npu_watch`.
 
 Если установленный драйвер отдаёт датчики колонок AIE, панель покажет

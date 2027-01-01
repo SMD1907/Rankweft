@@ -26,3 +26,18 @@ def test_cross_page_chunk_keeps_source_coordinates():
     parts = list(passages(pages, CharTokenizer(), 512))
     assert parts[0][0] == [(8, 0, 300), (9, 0, 209)]
     assert parts[1][0] == [(9, 185, 300)]
+
+
+def test_pdf_benchmark_does_not_read_adjacent_projects(tmp_path, monkeypatch):
+    import pytest
+
+    from benchmarks import quick_bge_pdf
+
+    monkeypatch.setattr(quick_bge_pdf, 'ROOT', tmp_path / 'project')
+    folder = tmp_path / 'ragctl/tests_data'
+    folder.mkdir(parents=True)
+    for name, *_ in quick_bge_pdf.PROBES:
+        (folder / f'{name}.pdf').touch()
+    with pytest.raises(SystemExit, match='--pdf-dir'):
+        quick_bge_pdf.corpus_folder()
+    assert quick_bge_pdf.corpus_folder(folder) == folder

@@ -16,13 +16,10 @@ class BgeM3(Encoder):
     max_static_batch = 1
 
 
-def register_embeddings(app, embedder):
-    """embedder may be an instance or a no-argument provider (hot load/unload)."""
-    get_model = embedder if callable(embedder) else lambda: embedder
-
+def register_embeddings(app, manager):
     @app.get('/v1/embeddings/health')
     def embedding_health():
-        instance = get_model()
+        instance = manager.get_embedding()
         if instance is None:
             return jsonify(error='BGE-M3 embeddings are not loaded'), 503
         return jsonify(status='ok', **instance.status())
@@ -30,8 +27,8 @@ def register_embeddings(app, embedder):
     @app.post('/v1/embeddings')
     @app.post('/embeddings')
     def embed():
-        instance = get_model()
-        if instance is None:
+        instance = manager.get_embedding()
+        if instance is None and not manager.autoload:
             return jsonify(error='BGE-M3 embeddings are not loaded'), 503
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
@@ -46,7 +43,9 @@ def register_embeddings(app, embedder):
             return jsonify(error=str(exc)), 400
         started = time.perf_counter()
         try:
-            vectors, token_count = instance.encode(values)
+            with manager.use_embedding() as current:
+                vectors, token_count = current.encode(values)
+                backend = current.backend
         except InputTooLong as exc:
             return jsonify(error=str(exc)), 400
         except Busy as exc:
@@ -58,6 +57,6 @@ def register_embeddings(app, embedder):
             'embeddings batch=%s elapsed=%.1f ms backend=%s',
             len(values),
             (time.perf_counter() - started) * 1000,
-            instance.backend,
+            backend,
         )
         return openai_response(serialize(vectors, encoding), token_count)

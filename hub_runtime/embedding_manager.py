@@ -29,6 +29,11 @@ class EmbeddingHub(ModelManager):
         # Native workers can exit independently. A later request may load a fresh session.
         return super()._is_ready() and getattr(self._engine, 'alive', True)
 
+    def _can_prepare(self, spec):
+        # FP16 and XDNA need their own verified exports; never silently substitute FP32.
+        precision = (self.engine_settings or {}).get('cuda_precision', 'fp32')
+        return super()._can_prepare(spec) and not (spec.backend == 'cuda' and precision == 'fp16')
+
     def catalog(self):
         root = self.root
         catalog = {}

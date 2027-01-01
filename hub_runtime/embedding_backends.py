@@ -58,10 +58,9 @@ def _cpu(root):
     candidates = (root / 'onnx' / 'model.onnx', root / 'model.onnx', root / 'bge-m3-dynamic.onnx')
     model = next((path for path in candidates if path.is_file()), None)
     if model is None:
-        raise FileNotFoundError(f'No BGE-M3 FP32 ONNX model under {root}. Run ./install.sh --download-fp32')
+        raise FileNotFoundError(f'No BGE-M3 FP32 ONNX model under {root}. Run ./rankweft pull bge-m3:cpu')
     options = ort.SessionOptions()
     options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-    # Ryzen AI 9 365 has 10 CPU cores. Tune using bench_embeddings.py.
     options.intra_op_num_threads = _env_int(
         'EMBEDDING_CPU_THREADS', min(10, max(1, (os.cpu_count() or 16) // 2)), 1, 128
     )

@@ -23,7 +23,7 @@ class PdfFormulasTest(unittest.TestCase):
                 '### Формула 2 · стр. 5\n\n\\begin{align*}x &= y\\end{align*}\n'
             )
             ragctl.write_text(
-                f'#!{sys.executable}\n'
+                '#!/usr/bin/env python3\n'
                 'import json, sys\n'
                 'from pathlib import Path\n'
                 f'Path({str(argv_file)!r}).write_text(json.dumps(sys.argv[1:]))\n'
@@ -80,7 +80,7 @@ class PdfFormulasTest(unittest.TestCase):
             root = Path(directory)
             ragctl = root / 'ragctl'
             ragctl.write_text(
-                f'#!{sys.executable}\nprint("### Формула 1 · стр. 1\\n\\nx=1")\nraise SystemExit(2)\n',
+                '#!/usr/bin/env python3\nprint("### Формула 1 · стр. 1\\n\\nx=1")\nraise SystemExit(2)\n',
                 encoding='utf-8',
             )
             ragctl.chmod(0o700)
@@ -127,6 +127,8 @@ class PdfFormulasTest(unittest.TestCase):
                         'paddle',
                         '--paddle-runtime',
                         'rocm',
+                        '--rocm-image',
+                        'example/rocm:tested',
                         '--port',
                         '52700',
                         '--max-num-seqs',
@@ -141,6 +143,7 @@ class PdfFormulasTest(unittest.TestCase):
         preflight.assert_called_once_with()
         binary, command = launch.call_args.args
         self.assertEqual(binary, 'docker')
+        self.assertEqual(command[command.index('--entrypoint') + 2], 'example/rocm:tested')
         self.assertIn('--device=/dev/kfd', command)
         self.assertIn('--device=/dev/dri', command)
         self.assertIn('127.0.0.1:52700:8000', command)
@@ -154,8 +157,22 @@ class PdfFormulasTest(unittest.TestCase):
     def test_rocm_paddle_reports_unavailable_gpu_without_starting_docker(self):
         with patch('scripts.pdf_formulas.require_rocm_host', side_effect=OSError('missing device')):
             with patch('scripts.pdf_formulas.os.execvp') as launch:
-                self.assertEqual(main(['serve', '--profile', 'paddle', '--paddle-runtime', 'rocm']), 2)
+                self.assertEqual(
+                    main(['serve', '--paddle-runtime', 'rocm', '--rocm-image', 'example/rocm:tested']), 2
+                )
         launch.assert_not_called()
+
+    def test_paddle_requires_an_explicit_image_only_for_docker(self):
+        for args in (
+            ['--paddle-runtime', 'rocm'],
+            ['--paddle-runtime', 'rocm', '--rocm-image=--privileged'],
+            ['--rocm-image', 'example/rocm:tested'],
+        ):
+            with self.subTest(args=args), patch('scripts.pdf_formulas.os.execvp') as launch:
+                with self.assertRaises(SystemExit) as error:
+                    main(['serve', *args])
+                self.assertEqual(error.exception.code, 2)
+                launch.assert_not_called()
 
     def test_paddle_extraction_defaults_to_eight_http_requests(self):
         with (

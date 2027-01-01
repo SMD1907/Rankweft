@@ -88,3 +88,27 @@ def test_no_download_over_a_working_installation(tmp_path):
     (tmp_path / 'tokenizer.json').touch()
     with pytest.raises(FileExistsError):
         prepare_reranker.download(tmp_path)
+
+
+def test_pull_reranker_uses_its_own_tokenizer_files(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from scripts import download_bge, model_download
+
+    calls = []
+
+    def download(repo, *, revision, local_dir, allow_patterns):
+        calls.append(repo)
+        assert revision == prepare_reranker.REVISION
+        # The pinned ONNX export supplies a fast tokenizer, without a SentencePiece file.
+        for name in ('config.json', 'tokenizer.json', 'tokenizer_config.json', 'special_tokens_map.json'):
+            (Path(local_dir) / name).write_bytes(b'{}')
+        make_graph(Path(local_dir), rank=True)
+
+    monkeypatch.setattr('huggingface_hub.snapshot_download', download)
+    monkeypatch.setattr(download_bge, 'MIN_WEIGHT_BYTES', 1)
+    for _ in range(2):
+        root = model_download.fetch(tmp_path / 'rank', 'reranker')
+        assert (root / 'onnx/model_static128.onnx').is_file()
+        assert (root / 'tokenizer.json').is_file()
+    assert calls == [prepare_reranker.REPOSITORY]

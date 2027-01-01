@@ -31,9 +31,11 @@ class HubBusy(RuntimeError):
 
 
 class ModelManager:
-    def __init__(self, root=None, factory=None, *, idle_seconds=None, idle_overrides=None):
+    def __init__(self, root=None, factory=None, *, idle_seconds=None, idle_overrides=None, preparer=None):
         self.root = Path(root).expanduser().resolve() if root is not None else None
         self._factory = factory or self._build
+        self._preparer = preparer
+        self._cancel_prepare = threading.Event()
         self._cond = threading.Condition()
         self._loaded_name = None
         self._engine = None
@@ -55,6 +57,12 @@ class ModelManager:
 
     def _build(self, spec):
         raise NotImplementedError
+
+    def _can_prepare(self, spec):
+        return self._preparer is not None and not spec.external and spec.engine in ('onnx', 'optimized')
+
+    def _needs_prepare(self, spec):
+        return not spec.available
 
     def idle_seconds(self, name):
         return self._idle_overrides.get(name, self._idle_seconds)
@@ -104,7 +112,7 @@ class ModelManager:
     def job_elapsed(self, job):
         return (
             round(time.monotonic() - self._started, 1)
-            if job['state'] in ('queued', 'draining', 'compiling_or_loading')
+            if job['state'] in ('queued', 'downloading', 'draining', 'compiling_or_loading')
             else job['elapsed_seconds']
         )
 
@@ -113,7 +121,7 @@ class ModelManager:
         if not unload:
             if name not in specs:
                 raise KeyError(f'Unknown model {name}. GET /api/tags to list models')
-            if not specs[name].available:
+            if not specs[name].available and not self._can_prepare(specs[name]):
                 raise FileNotFoundError(f'{name}: runtime or model files unavailable: {specs[name].graph}')
         with self._cond:
             if self._busy or self._closing:
@@ -148,13 +156,24 @@ class ModelManager:
     def _switch(self, id, spec):
         with self._cond:
             job = self._jobs[id]
-            job['state'] = 'draining'
-            while self._active:
-                self._cond.wait()
-            old, self._engine = self._engine, None
-            self._loaded_name = None
         error = None
         try:
+            if spec is not None and self._needs_prepare(spec):
+                with self._cond:
+                    job['state'] = 'downloading'
+                self._preparer(spec, self._cancel_prepare)
+                if self._cancel_prepare.is_set():
+                    raise RuntimeError('Model download cancelled during shutdown')
+                spec = self.catalog()[spec.name]
+                if not spec.available:
+                    raise FileNotFoundError(f'{spec.name}: prepared model is unavailable: {spec.graph}')
+            with self._cond:
+                job['state'] = 'draining'
+                self._cond.wait_for(lambda: not self._active or self._closing)
+                if self._closing:
+                    raise RuntimeError('Model server is shutting down')
+                old, self._engine = self._engine, None
+                self._loaded_name = None
             if old is not None:
                 old.close(wait=True)
                 del old
@@ -210,7 +229,9 @@ class ModelManager:
     def close(self):
         with self._cond:
             self._closing = True
+            self._cancel_prepare.set()
             self._cancel_idle()
+            self._cond.notify_all()
             self._cond.wait_for(lambda: not self._busy and not self._active)
             engine, self._engine = self._engine, None
             self._loaded_name = None

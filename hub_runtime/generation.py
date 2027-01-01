@@ -9,6 +9,7 @@ import time
 from http.client import HTTPConnection, HTTPException
 
 from .manager import ModelManager
+from .model_store import child_environment
 
 
 class GenerationProcess:
@@ -19,15 +20,9 @@ class GenerationProcess:
         self.process_group = process_group
         with socket.create_server(('127.0.0.1', 0)) as bound:
             self.port = bound.getsockname()[1]
-        env = os.environ.copy()
-        if 'MODEL_HUB_ORIGINAL_LD_LIBRARY_PATH' in env:
-            original = env.pop('MODEL_HUB_ORIGINAL_LD_LIBRARY_PATH')
-            env.pop('LD_LIBRARY_PATH', None)
-            if original:
-                env['LD_LIBRARY_PATH'] = original
         deadline = time.monotonic() + startup_timeout
         options = {'start_new_session': True} if process_group else {}
-        self.process = subprocess.Popen(command(self.model, self.port), env=env, **options)
+        self.process = subprocess.Popen(command(self.model, self.port), env=child_environment(), **options)
         try:
             while time.monotonic() < deadline:
                 if (code := self.process.poll()) is not None:

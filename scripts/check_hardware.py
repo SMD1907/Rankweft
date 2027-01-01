@@ -36,9 +36,9 @@ def server(config=None, *, own_group=True):
     with socket.create_server(('127.0.0.1', 0)) as bound:
         port = bound.getsockname()[1]
     command = (
-        [str(ROOT / 'run-model-hub'), '--config', str(config), '--port', str(port)]
+        [str(ROOT / 'rankweft'), 'serve', '--config', str(config), '--port', str(port)]
         if config
-        else [str(ROOT / 'run-npu-server')]
+        else [str(ROOT / 'rankweft'), 'standalone']
     )
     env = dict(
         os.environ,
@@ -47,6 +47,7 @@ def server(config=None, *, own_group=True):
         NPU_SERVICE='rerank',
         MODEL_HUB_REQUIRE_CACHE='1',
         EMBEDDING_RAM_CACHE='0',
+        RANKWEFT_AUTO_PULL='0',
     )
     with tempfile.TemporaryFile() as log:
         proc = subprocess.Popen(
@@ -67,7 +68,7 @@ def server(config=None, *, own_group=True):
             deadline = time.monotonic() + 90
             while True:
                 try:
-                    call('/health')
+                    call('/health' if config else '/v1/models')
                     break
                 except OSError:
                     require(time.monotonic() < deadline, 'Server startup timed out')

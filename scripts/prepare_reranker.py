@@ -11,23 +11,22 @@ from scripts.onnx_profiles import load_dynamic, publish
 
 REPOSITORY = 'onnx-community/bge-reranker-v2-m3-ONNX'
 REVISION = '6f5ff65298512715a1e669753bc754d2bc8f367b'
+FILES = [
+    'config.json',
+    'tokenizer.json',
+    'tokenizer_config.json',
+    'special_tokens_map.json',
+    'onnx/model.onnx',
+    'onnx/model.onnx_data',
+]
 
 
 def download(root):
     from huggingface_hub import snapshot_download
 
-    files = [
-        'config.json',
-        'tokenizer.json',
-        'tokenizer_config.json',
-        'special_tokens_map.json',
-        'sentencepiece.bpe.model',
-        'onnx/model.onnx',
-        'onnx/model.onnx_data',
-    ]
-    if any((root / name).exists() for name in files) or (root / 'onnx/model_static128.onnx').exists():
+    if any((root / name).exists() for name in FILES) or (root / 'onnx/model_static128.onnx').exists():
         raise FileExistsError('Model files already present. Omit --download or use a fresh --model-dir.')
-    snapshot_download(REPOSITORY, revision=REVISION, local_dir=root, allow_patterns=files)
+    snapshot_download(REPOSITORY, revision=REVISION, local_dir=root, allow_patterns=FILES)
 
 
 def prepare(root):

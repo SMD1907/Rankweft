@@ -148,18 +148,6 @@ def _finish_profiling(session):
     }
 
 
-def verified_warmup(session, report, run):
-    """Strict placement check: all nodes and runtime events on NPU."""
-    try:
-        verify_assignment(report)
-        run()
-    finally:
-        providers = _finish_profiling(session)
-    if providers != {VITIS}:
-        raise RuntimeError(f'Профиль прогрева не подтверждает NPU: {sorted(providers)}')
-    return sorted(providers)
-
-
 def verified_mixed_warmup(session, report, run):
     """Mixed placement check: allow CPU operations but require actual NPU work."""
     try:

@@ -29,7 +29,6 @@ from .xdna_tokenizer import FrozenTokenizer
 
 STATS = struct.Struct('<QQ')
 STATS_WITH_ROUTE = struct.Struct('<QQi')
-RESPONSE_BYTES = STATS.size + 4 * DIMENSIONS
 
 
 def verify_weights(root, profile):

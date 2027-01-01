@@ -1,259 +1,197 @@
 # Rankweft
 
-Rankweft — локальный HTTP-сервер для смыслового поиска на **NPU AMD Ryzen AI (XDNA2)**.
+Rankweft — локальный HTTP-сервер для смыслового поиска на **NPU AMD Ryzen AI (XDNA2)**. Он превращает тексты в векторы с помощью BGE-M3 и ранжирует найденные документы по запросу.
 
-## Возможности
+**18 410 входных токенов/с** при вычислении векторов на Ryzen AI 9 365 с XRT AIE2P. В [тесте по HTTP](docs/xdna-profiling.md) сервер обработал 720 разных текстов по 1024 токена за 40,05 с после прогрева, без кэша векторов. Для каждого текста NPU выполнил все 24 блока энкодера BGE-M3 за одну команду XRT.
 
-- **BGE-M3** превращает запросы и тексты до 1024 токенов в векторы из 1024 чисел. Ранкер сортирует результаты по релевантности.
-- **18 410 входных токенов/с** в тесте на Ryzen AI 9 365. NPU выполнил все 24 блока энкодера через XRT AIE2P. Замер по HTTP после прогрева, без кэша, по 1024 токена на текст.
-- **Локальный API** для эмбеддингов (`/v1/embeddings`, `/api/embed`) и ранжирования (`/v1/rerank`). В этой конфигурации тексты остаются на компьютере.
-- **Автозапуск через systemd.** Модели загружаются по первому запросу и выгружаются через 5 минут простоя.
-- **Генерация текста и OCR.** Для этих функций установите FastFlowLM отдельно.
+[Как измерить скорость](#как-измерить-скорость) · [Результаты для разной длины текста и нагрузки](docs/xdna-profiling.md#скорость-по-длине-входа) · [Исходные замеры](benchmarks/results/xdna-resident-2026-12-26.json)
 
 ## Установка на Linux
 
-Для чистой системы нужны интернет, `sudo` и около 50 ГБ свободного места. Включите NPU в BIOS. Откройте терминал, введите `bash` и выполняйте команды в одном окне. При ошибке установки исправьте причину и повторите неудачную команду.
+Инструкция рассчитана на **XRT AIE2P** под Linux x86-64 с NPU Strix Point. Сначала проверьте совместимость на шаге 1. Если NPU или прошивка отличаются, посмотрите [инструкцию для VitisAI](docs/xdna-linux.md) и [замеры для этого режима](docs/npu-benchmarks.md).
 
-### 1. Проверьте драйвер и программы
+### Что нужно установить
 
-Эти команды ничего не устанавливают.
+| Компонент | Для чего нужен | Где взять |
+|---|---|---|
+| **Драйвер `amdxdna`, прошивка, XRT и плагин NPU** | Доступ к устройству. Для сборки нужны заголовки и библиотеки XRT, для `xrt-smi` нужна совместимая сборка Boost | [Пакеты AMD для Linux](https://ryzenai.docs.amd.com/en/latest/linux.html#install-npu-drivers) или [исходники драйвера и XRT](https://github.com/amd/xdna-driver#linux-compilation-and-installation) |
+| **Bash, Python с модулем `venv`, uv, GNU Coreutils** | Установка зависимостей, создание окружений и проверка SHA-256 | Пакеты дистрибутива и [инструкция для uv](https://docs.astral.sh/uv/getting-started/installation/) |
+| **Ryzen AI SDK** | VitisAI, Dynamic Dispatch, компилятор Peano, заголовки AIE и `xclbinutil` | [Ryzen AI Software для Linux](https://ryzenai.docs.amd.com/en/latest/linux.html#install-ryzen-ai-software) |
+| **Rust от 1.88, Cargo, g++ с C++20, `ar`** | Сборка исполняемого файла Rankweft для работы с NPU | [rustup](https://rustup.rs/), компилятор C++ из GCC и пакет binutils |
+| **MLIR-AIE, aiofiles, rich** | Сборка программы для ядер NPU | [Релизы MLIR-AIE](https://github.com/Xilinx/mlir-aie/releases). Установите в отдельное окружение на шаге 5 |
 
-```bash
-source /etc/os-release
-echo "$PRETTY_NAME, ядро $(uname -r)"
-export PATH="$HOME/.local/bin:$PATH"
-uv --version 2>/dev/null || echo 'Нет uv'
-uv python find 3.12 --no-python-downloads 2>/dev/null || python3.12 --version 2>/dev/null || echo 'Нет Python 3.12'
-if [[ -f /opt/xilinx/xrt/setup.sh ]]; then source /opt/xilinx/xrt/setup.sh >/dev/null; fi
-if command -v xrt-smi >/dev/null; then xrt-smi examine; else echo 'XRT не найден'; fi
-ls -l /dev/accel/accel0 2>/dev/null || echo 'Устройство NPU не найдено'
-test -r /dev/accel/accel0 && test -w /dev/accel/accel0 && echo 'Доступ к NPU есть'
-```
+`./rankweft install` устанавливает зависимости самого сервера. Драйвер, SDK и инструменты сборки установите отдельно. Git понадобится только для клонирования репозитория.
 
-- Если `Device(s) Present` показывает NPU с архитектурой `aie2p`, драйвер работает. На Arch для быстрого профиля нужна XRT 2.27.0.
-- Если `accel0` есть, но нет доступа, сначала исправьте права на шаге 2 и повторите проверку.
-- Если `xrt-smi` сообщает `error while loading shared libraries`, проверьте `ldd /opt/xilinx/xrt/bin/unwrapped/xrt-smi | grep 'not found'`. Восстановите недостающие библиотеки и повторите проверку.
+Для первого запуска нужен интернет. Веса BGE-M3 и ранкера вместе занимают около 4,6 ГБ. Для профиля XRT понадобится ещё около 715 МиБ сверх исходных весов. Во время сборки и теста оставьте не менее 4 ГиБ доступной оперативной памяти.
 
-Выполните блоки **только для своей системы**. С шага 2 команды общие.
+### 1. Установите драйвер и проверьте NPU
 
-#### CachyOS и Arch Linux
+Включите NPU в BIOS. Установите драйвер, прошивку и XRT для своего ядра Linux. В комплекте AMD выберите пакеты `base`, `base-dev`, `npu` и плагин `amdxdna`. Если установщик потребует перезагрузки, выполните её до проверки.
 
-Проверьте, каких пакетов не хватает.
+Откройте Bash от имени пользователя, который будет запускать сервер. Укажите полный путь к каталогу XRT с подкаталогами `bin`, `include` и `lib`.
 
 ```bash
-mapfile -t missing < <(pacman -T base-devel git git-lfs curl ca-certificates python uv rust \
-  cmake ninja pkgconf boost openssl protobuf rapidjson json-c ncurses libdrm elfutils \
-  opencl-headers ocl-icd pybind11 pciutils binutils patchelf zip unzip linux-api-headers linux-firmware-amd)
-echo "Не хватает пакетов — ${#missing[@]}  ${missing[*]}"
-```
-
-Установите только недостающее.
-
-```bash
-if (( ${#missing[@]} )); then sudo pacman -S --needed "${missing[@]}"; fi
-uv python find 3.12 --no-python-downloads || uv python install 3.12
-```
-
-**Если XRT 2.27.0 уже видит NPU, переходите к шагу 2.** Иначе соберите XRT и плагин.
-
-```bash
+if [[ -z "${XILINX_XRT:-}" ]]; then read -r -p 'Путь к XRT: ' XILINX_XRT; fi
+export XILINX_XRT
+export PATH="$XILINX_XRT/bin:$PATH"
 (
-  set -e
-  mkdir -p "$HOME/opt"
-  cd "$HOME/opt"
-  git clone https://github.com/amd/xdna-driver.git
-  cd xdna-driver
-  git checkout 8a5d53da974897260839f1592b1c8d436b361313
-  git lfs install --local
-  git submodule update --init --recursive
-  cd xrt/build
-  ./build.sh -npu -opt
-  cd arch
-  sed -i 's/^pkgver=.*/pkgver=202710.2.27.0/' PKGBUILD-xrt-base PKGBUILD-xrt-npu
-  makepkg -Csi -p PKGBUILD-xrt-base
-  makepkg -Csi -p PKGBUILD-xrt-npu
-
-  cd "$HOME/opt/xdna-driver/build"
-  ./build.sh -release -nokmod
-  cd arch
-  curl -fLo PKGBUILD-xrt-plugin https://raw.githubusercontent.com/craigchandler/ryzen-ai-arch/5eb7e6cf20aefedd8b2cd59030d45e0b39aea6d2/pkgbuild/PKGBUILD-xrt-plugin-amdxdna-intree
-  sed -i 's/^pkgver=.*/pkgver=2.27.0/' PKGBUILD-xrt-plugin
-  echo '937646e3e17a82f8e1d628bb5450b56c5a1dc6e87d79eddec673fe325bd02d89  PKGBUILD-xrt-plugin' \
-    | sha256sum --check
-  makepkg -Csi -p PKGBUILD-xrt-plugin
+  if [[ -f "$XILINX_XRT/setup.sh" ]]; then source "$XILINX_XRT/setup.sh" >/dev/null; fi
+  xrt-smi examine
 )
 ```
 
-#### Ubuntu 24.04
-
-Если версия ядра ниже 6.10, выполните `sudo apt update && sudo apt install linux-generic-hwe-24.04`, перезагрузитесь и повторите проверку с начала шага 1.
-
-Проверьте, каких пакетов не хватает.
+В выводе `xrt-smi` найдите устройство с архитектурой `aie2p`. Если утилита сообщает `error while loading shared libraries`, [проверьте зависимости XRT](docs/troubleshooting.md#зависимости-xrt-smi). Отдельно проверьте доступ к устройству и версию прошивки.
 
 ```bash
-missing=()
-for pkg in git curl ca-certificates unzip zip patch python3 python3.12 python3.12-venv \
-  dkms "linux-headers-$(uname -r)" linux-firmware linux-libc-dev libboost-filesystem1.74.0 libgomp1 libstdc++6
-do
-  [[ $(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null) == installed ]] || missing+=("$pkg")
-done
-echo "Не хватает пакетов — ${#missing[@]}  ${missing[*]}"
-```
-
-Установите только недостающее.
-
-```bash
-if (( ${#missing[@]} )); then sudo apt update && sudo apt install -y "${missing[@]}"; fi
-if ! command -v uv >/dev/null; then curl -LsSf https://astral.sh/uv/0.14.0/install.sh | sh; fi
-```
-
-**Если XRT уже видит NPU, переходите к шагу 2.** Иначе установите драйвер AMD.
-
-```bash
-mkdir -p "$HOME/amd/drivers"
-cd "$HOME/amd/drivers"
-curl -fLO https://download.amd.com/opendownload/RyzenAI/1.9.0/RAI_1.9_Linux_NPU_XRT.zip
-unzip -o RAI_1.9_Linux_NPU_XRT.zip
-sudo apt install ./xrt_*-base.deb ./xrt_*-base-dev.deb ./xrt_*-npu.deb ./xrt_plugin.*-amdxdna.deb
-```
-
-### 2. Проверьте доступ к NPU
-
-После установки драйвера перезагрузитесь и снова откройте `bash`. Если драйвер уже работал и вы видели `Доступ к NPU есть`, переходите к шагу 3.
-
-```bash
-source /opt/xilinx/xrt/setup.sh >/dev/null
-xrt-smi examine
-ls -l /dev/accel/accel0
 test -r /dev/accel/accel0 && test -w /dev/accel/accel0 && echo 'NPU OK'
+cat /sys/class/accel/accel0/device/{vbnv,device,fw_version}
 ```
 
-Продолжайте, когда `xrt-smi` видит NPU и есть строка `NPU OK`. Если `accel0` нет, проверьте NPU в BIOS и драйвер. Если файл принадлежит группе `render`, а доступа нет, выполните `sudo usermod -aG render "$USER"`, выйдите из системы и войдите снова.
+Если нет строки `NPU OK`, [проверьте драйвер и права](docs/troubleshooting.md#доступ-к-npu) и повторите проверку.
 
-### 3. Проверьте Ryzen AI SDK
+На проверенном устройстве последняя команда вывела `NPU Strix`, `0x17f0` и `1.1.2.64`. [Исполнитель XRT](native/src/protocol.rs) сверяет все три значения. При несовпадении он откажется запускать программу. [Версии инструментов, на которых проверена сборка](docs/xdna-resident.md#сборка).
+
+### 2. Подготовьте Python и инструменты сборки
+
+Установите Python, uv, Rust с Cargo, g++ и binutils. Для Rankweft нужен Python от 3.12 из [поддерживаемого диапазона](pyproject.toml). Выберите версию, которую поддерживает ваш SDK. Сборку XRT проверили с Python 3.12. Выполняйте дальнейшие команды в том же окне Bash.
 
 ```bash
-export PATH="$HOME/.local/bin:$PATH"
-sdk="$HOME/opt/ryzenai-venv"
-if [[ -x "$sdk/bin/python" ]]; then
-  uv pip list --python "$sdk/bin/python" | grep -Ei '^(onnxruntime-providers-ryzenai|flask|waitress) '
-else
-  echo 'SDK не найден'
-fi
+for tool in python3 uv rustc cargo g++ ar sha256sum; do
+  command -v "$tool" || echo "Не найдено: $tool"
+done
+rustc --version
+python3 -m venv --help >/dev/null && echo 'venv OK'
+printf '#include <span>\n' | g++ -std=c++20 -x c++ -fsyntax-only - && echo 'C++20 OK'
 ```
 
-Если в списке есть `onnxruntime-providers-ryzenai 1.9.0`, **пропустите скачивание SDK**. Если версия другая или проверка завершилась ошибкой, не устанавливайте SDK поверх существующего окружения.
+Для каждой программы должен появиться путь. Проверьте версию Rust и строки `venv OK` и `C++20 OK`. Если команды нет, установите соответствующий пакет или добавьте каталог программы в `PATH`.
 
-Если SDK отсутствует, скачайте архив (около 13 ГБ). Флаг `-a yes` принимает лицензию AMD. Запускайте установщик, если согласны с условиями.
+### 3. Установите Ryzen AI SDK
+
+Скачайте и распакуйте [Ryzen AI Software для Linux](https://ryzenai.docs.amd.com/en/latest/linux.html#install-ryzen-ai-software). Запустите `install_ryzen_ai.sh` по инструкции AMD. В параметре `-p` укажите новый каталог для окружения SDK. Если SDK уже установлен, используйте его окружение.
+
+Укажите полный путь к каталогу, внутри которого находится `bin/python`.
 
 ```bash
-export PATH="$(dirname "$(realpath "$(uv python find 3.12)")"):$PATH"
-mkdir -p "$HOME/amd/sdk" "$HOME/opt"
-cd "$HOME/amd/sdk"
-curl -fL --retry 3 -C - -O https://download.amd.com/opendownload/RyzenAI/1.9.0/ryzen_ai-1.9.0.tgz
-tar -xzf ryzen_ai-1.9.0.tgz
-bash ./install_ryzen_ai.sh -a yes -p "$HOME/opt/ryzenai-venv"
+read -r -p 'Путь к окружению Ryzen AI SDK: ' RYZEN_AI_INSTALLATION_PATH
+export RYZEN_AI_INSTALLATION_PATH
+sdk_python="$RYZEN_AI_INSTALLATION_PATH/bin/python"
+"$sdk_python" --version
+test -x "$RYZEN_AI_INSTALLATION_PATH/bin/xclbinutil" && echo 'xclbinutil OK'
 ```
 
-Если в списке уже есть `flask 3.x` и `waitress 3.x`, переходите к шагу 4. Иначе установите их.
+Должны появиться версия Python и `xclbinutil OK`. Если второй строки нет, проверьте путь и состав SDK. Сохраните окружение AMD отдельно от Rankweft. Установка обычного `onnxruntime` в SDK может удалить провайдер VitisAI.
+
+### 4. Установите Rankweft и скачайте BGE-M3
+
+Распакуйте архив исходников и перейдите в каталог с файлом `rankweft`. Если используете Git, выполните команды ниже.
 
 ```bash
-uv pip install --python "$HOME/opt/ryzenai-venv/bin/python" 'flask>=3,<4' 'waitress>=3,<4'
+git clone https://github.com/SMD1907/Rankweft.git
+cd Rankweft
 ```
 
-### 4. Скачайте Rankweft и обе модели
+Для первой сборки выберите новую копию проекта. Установщик создаст в ней окружение `.venv` с той же версией Python, что и у SDK.
 
 ```bash
-test -d "$HOME/opt/rankweft" || git clone https://github.com/SMD1907/Rankweft.git "$HOME/opt/rankweft"
-cd "$HOME/opt/rankweft"
-if [[ -f /etc/arch-release && ! -e /usr/lib/libncurses.so.6 && -e /usr/lib/libncursesw.so.6 ]]; then
-  mkdir -p "$HOME/opt/ryzenai-compat/lib"
-  compat="$HOME/opt/ryzenai-compat/lib/libncurses.so.6"
-  test -e "$compat" || ln -s /usr/lib/libncursesw.so.6 "$compat"
-fi
-./run-model-hub --check
+./rankweft install --python "$sdk_python"
+./rankweft --check
 ```
 
-Когда увидите `VitisAIExecutionProvider`, скачайте BGE-M3 и ранкер (около 4,6 ГБ). Если ранкер уже скачан, уберите `--download`.
-
-```bash
-./install.sh --download-fp32
-.venv/bin/python -m scripts.prepare_reranker --download
-```
-
-### 5. Подготовьте модель для NPU
-
-Выполните блок один раз. Он автоматически выберет XRT AIE2P для совместимого Strix Point на CachyOS и Arch. В остальных случаях он подготовит VitisAI.
+Проверьте, что установщик вывел `Environment ready`, а `--check` показал путь к Python из SDK и `VitisAIExecutionProvider`. Для экспорта графа проверьте модули Python в самом SDK.
 
 ```bash
 (
-  set -e
-  cd "$HOME/opt/rankweft"
-  npu=/sys/class/accel/accel0/device
-  if [[ -f /etc/arch-release && $(cat "$npu/vbnv") == "NPU Strix" &&
-        $(cat "$npu/device") == 0x17f0 && $(cat "$npu/fw_version") == 1.1.2.64 ]]; then
-    export MLIR_AIE_VENV="$PWD/build/venv-aie"
-    uv venv --python 3.12 "$MLIR_AIE_VENV"
-    uv pip install --python "$MLIR_AIE_VENV/bin/python" aiofiles rich \
-      'https://github.com/Xilinx/mlir-aie/releases/download/v1.4.5/mlir_aie-1.4.5-cp312-cp312-manylinux_2_35_x86_64.whl#sha256=db95882eac71a3990d51bae15fa11e07eb8bf8548ed3438ec30975f4c1a2392b'
-    ./native/aie/build build/kernel
-    ./scripts/build-xdna --short-plans --resident-program build/kernel --output build/next
-    test -e bge-m3/bulk-defaults.json || echo '{"model":"bge-m3:cls1024"}' > bge-m3/bulk-defaults.json
-    echo "XRT AIE2P OK"
-  else
-    .venv/bin/python -m scripts.prepare_long_profiles --length 512 --length 1024
-    echo "VitisAI OK"
-  fi
+  source scripts/ryzen-env.sh
+  rankweft_ryzen_environment "$RYZEN_AI_INSTALLATION_PATH"
+  "$sdk_python" -c 'import ml_dtypes, onnx, ryzenai_dynamic_dispatch, transformers; print("SDK OK")'
 )
 ```
 
-Дождитесь `XRT AIE2P OK` или `VitisAI OK`. После сборки оставьте проект в `~/opt/rankweft`.
-
-### 6. Запустите сервер
+Если вместо `SDK OK` появилась ошибка импорта, сверьте [состав SDK](docs/xdna.md#запуск-на-своём-компьютере) и повторите проверку. Затем скачайте модель и токенизатор.
 
 ```bash
-"$HOME/opt/rankweft/scripts/run-local-npu.sh"
+./rankweft pull bge-m3
 ```
 
-Дождитесь `API listening on http://127.0.0.1:8877`. Оставьте окно открытым до конца проверки.
+Дождитесь `Model ready`. Если загрузка оборвалась, проверьте соединение и место на диске, затем повторите команду. [Выбор каталогов окружения и моделей](docs/install.md).
 
-### 7. Проверьте поиск
+### 5. Установите MLIR-AIE и соберите профиль XRT
 
-Откройте **второй терминал**. Первый поиск может занять несколько минут.
+Сборку проверили с [MLIR-AIE 1.4.5](https://github.com/Xilinx/mlir-aie/releases/tag/v1.4.5). [Сборщик](native/aie/build) проверяет версию и отклоняет другие выпуски. Скачайте файл `.whl` для вашего Python. Контрольная сумма ниже относится к проверенному файлу для `cp312-cp312-manylinux_2_35_x86_64`. Для другого файла возьмите его SHA-256 у издателя.
 
 ```bash
-cd "$HOME/opt/rankweft"
+read -r -p 'Путь к файлу MLIR-AIE .whl: ' aie_wheel
+digest=db95882eac71a3990d51bae15fa11e07eb8bf8548ed3438ec30975f4c1a2392b
+printf '%s  %s\n' "$digest" "$aie_wheel" | sha256sum --check
+```
+
+Продолжайте только после `OK`. Для MLIR-AIE создайте отдельное окружение. В примере файл `.whl` соответствует версии Python из SDK.
+
+```bash
+export MLIR_AIE_VENV="$PWD/build/venv-aie"
+test ! -e "$MLIR_AIE_VENV" &&
+uv venv --python "$sdk_python" "$MLIR_AIE_VENV" &&
+uv pip install --python "$MLIR_AIE_VENV/bin/python" aiofiles rich "$aie_wheel"
+```
+
+Если каталог уже существует, выберите новый путь для `MLIR_AIE_VENV`. После установки соберите программу для NPU и подготовьте веса.
+
+```bash
+./native/aie/build build/kernel &&
+./scripts/build-xdna --short-plans --resident-program build/kernel --output build/next
+```
+
+Сначала появится `Built BGE-M3 kernel`, затем путь к `build/next`. При ошибке экспорта исправьте причину и повторите только вторую команду с готовым `build/kernel`. Для нового экспорта нужен свободный каталог. После сборки оставьте файлы на месте. Профиль хранит абсолютные пути к весам. [Проверка сборки и устранение ошибок](docs/xdna-resident.md#сборка).
+
+## Как измерить скорость
+
+Для исходного теста использовали каталог `Help` из документации CMake и профиль питания `performance`. Подойдёт и другой каталог с файлами `*.rst` или один текстовый файл в UTF-8. Тест сам запускает временный сервер. Перед замером освободите NPU.
+
+```bash
+export RANKWEFT_XDNA_PROFILE="$PWD/build/next"
+export RANKWEFT_XDNA_RESIDENT="$RANKWEFT_XDNA_PROFILE/resident"
+read -r -p 'Путь к текстам для теста: ' corpus
+./benchmarks/bench-xdna --corpus "$corpus" --tokens 1024 --count 720 --batch 16 --concurrency 4
+```
+
+На прогрев уйдут 16 отдельных текстов. Затем четыре клиента отправят 45 запросов по 16 текстов. В итоговом JSON поле `input_tokens_s` показывает скорость векторизации. Проверьте, что `provider` равен `XRT AIE2P`, `full` равен 720, а `cache_hits` равен нулю.
+
+Если тесту не хватило разных текстов, добавьте файлы или уменьшите `--count`. Тогда `full` должен совпасть с новым числом текстов.
+
+## Запуск сервера
+
+Запустите сервер из корня проекта.
+
+```bash
+./rankweft
+```
+
+Если есть каталог `build/next/resident`, сервер автоматически подключит XRT для `bge-m3:cls1024`. Дождитесь `API listening on http://127.0.0.1:8877`. Во втором терминале из корня проекта отправьте текст на 1024 токена, включая два служебных.
+
+```bash
+.venv/bin/python - <<'PY'
+from hub_runtime.http_backend import Endpoint
+
+hub = Endpoint("http://127.0.0.1:8877")
+body = {"model": "bge-m3:cls1024", "input": " data" * 1022}
+result = hub.json("/v1/embeddings", body, timeout=180)
+health = hub.json("/v1/embeddings/health", timeout=10)
+print(result["usage"]["prompt_tokens"], len(result["data"][0]["embedding"]))
+print(health["providers"], health["npu_assignment"])
+PY
+```
+
+В первой строке ожидается `1024 1024` (число входных токенов и размер вектора). Во второй найдите `XRT AIE2P` и `'npu': 24`. Если их нет, [проверьте сборку и выбор профиля](docs/xdna-resident.md#проверка-и-откат).
+
+В запросах указывайте `bge-m3:cls1024` явно. На чистой установке без имени модели сервер выберет `cls512`. В профиле `cls1024` тексты длиной 577–1024 токена обрабатывает XRT, [более короткие](docs/xdna-resident.md#выбор-плана) обрабатывает AMD Dynamic Dispatch.
+
+Для поиска с ранжированием запустите пример из корня проекта. При первом обращении сервер скачает ранкер и прогреет его на NPU. В результатах появится поле `relevance_score`.
+
+```bash
 .venv/bin/python -m examples.search --url http://127.0.0.1:8877 --rerank
-curl -fsS http://127.0.0.1:8877/v1/embeddings/health | python3 -c '
-import json, sys
-h = json.load(sys.stdin)
-print("NPU OK" if h["location"] == "local" and h["npu_assignment"]["npu"] > 0 else "Проверьте NPU")
-'
 ```
 
-**Поиск работает**, если видите результаты с `relevance_score` и строку `NPU OK`.
+Чтобы остановить сервер, нажмите Ctrl+C в первом терминале. Для работы в фоне [настройте автозапуск через systemd](docs/model-hub.md#автозапуск).
 
-### 8. Запустите сервер в фоне через systemd
-
-В первом окне нажмите **Ctrl+C**, чтобы освободить порт `8877`. Для автозапуска выполните команды без `sudo`.
-
-```bash
-systemctl --user enable --now "$HOME/opt/rankweft/config/systemd/rankweft-npu.service"
-systemctl --user is-active rankweft-npu.service
-curl -fs --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8877/api/version || echo 'Проверьте журнал службы'
-```
-
-Должны появиться `active` и ответ с `"product":"Rankweft"`. Теперь терминал можно закрыть. Сервер запустится сам при следующем входе. Шаг 6 больше не нужен.
-
-| Действие | Команда |
-|---|---|
-| Проверить состояние | `systemctl --user status rankweft-npu.service` |
-| Посмотреть ошибки | `journalctl --user -u rankweft-npu.service -n 50 --no-pager` |
-| Перезапустить после исправления | `systemctl --user restart rankweft-npu.service` |
-| Остановить и отключить автозапуск | `systemctl --user disable --now rankweft-npu.service` |
-
-Для работы **до входа в систему и после выхода** выполните `sudo loginctl enable-linger "$USER"`. Это касается всех пользовательских служб. Отмена — `sudo loginctl disable-linger "$USER"`.
-
----
-
-[API](docs/api.md) · [Модели](docs/models.md) · [Замеры](docs/xdna-profiling.md) · [Архитектура](docs/architecture.md) · [Разработка](.github/CONTRIBUTING.md) · [Apache-2.0](LICENSE) · [Сторонние компоненты](docs/third-party.md) · [Безопасность](.github/SECURITY.md)
+[HTTP API](docs/api.md) · [Модели](docs/models.md) · [Диагностика](docs/troubleshooting.md) · [Архитектура](docs/architecture.md) · [Разработка](.github/CONTRIBUTING.md) · [Apache-2.0](LICENSE) · [Сторонние компоненты](docs/third-party.md) · [Безопасность](.github/SECURITY.md)

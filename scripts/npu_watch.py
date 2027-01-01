@@ -4,6 +4,7 @@
 import argparse
 import ctypes
 import fcntl
+import os
 import re
 import shutil
 import struct
@@ -17,7 +18,6 @@ ACCEL = re.compile(r'/dev/accel/accel\d+$')
 
 def snapshot(proc):
     clients = {}
-    saw_handle = False
     for task in proc.iterdir():
         if not task.name.isdecimal():
             continue
@@ -27,7 +27,6 @@ def snapshot(proc):
                     target = str(fd.readlink())
                     if not ACCEL.fullmatch(target):
                         continue
-                    saw_handle = True
                     data = (task / 'fdinfo' / fd.name).read_text()
                     fields = dict(line.split(':', 1) for line in data.splitlines() if ':' in line)
                     counter = fields.get('drm-engine-amdxdna_accel_driver', '').split()
@@ -41,7 +40,7 @@ def snapshot(proc):
                     continue  # Processes can exit while procfs is being read.
         except OSError:
             continue
-    return clients, saw_handle
+    return clients
 
 
 def activity(current, previous, elapsed_ns):
@@ -106,7 +105,7 @@ def context_rates(current, previous, seconds):
 
 
 def partitions():
-    binary = shutil.which('xrt-smi') or '/opt/xilinx/xrt/bin/xrt-smi'
+    binary = shutil.which('xrt-smi') or Path(os.getenv('XILINX_XRT', '/opt/xilinx/xrt')) / 'bin/xrt-smi'
     device = Path('/sys/class/accel/accel0/device').resolve().name
     try:
         result = subprocess.run(
@@ -131,7 +130,7 @@ def main():
     previous, previous_contexts = {}, {}
     previous_time = None
     while True:
-        clients, _ = snapshot(proc)
+        clients = snapshot(proc)
         columns = column_load()
         report = partitions()
         contexts = parse_contexts(report)

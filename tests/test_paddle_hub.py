@@ -1,9 +1,15 @@
 import io
 import json
+import os
+import shutil
 import signal
+import subprocess
 import sys
 from contextlib import contextmanager
+from pathlib import Path
 from unittest.mock import Mock, call
+
+import pytest
 
 from hub_runtime.app import build_app
 from hub_runtime.generation import GenerationProcess
@@ -122,3 +128,61 @@ def test_generation_process_stops_vllm_worker_group(monkeypatch):
     engine.close()
     assert killpg.call_args_list == [call(1234, signal.SIGTERM), call(1234, signal.SIGKILL)]
     process.terminate.assert_not_called()
+
+
+@pytest.fixture
+def paddle_install(tmp_path, monkeypatch):
+    root = tmp_path / 'project with spaces'
+    scripts = root / 'scripts'
+    scripts.mkdir(parents=True)
+    script = scripts / 'install-paddle-rocm.sh'
+    shutil.copy(Path(__file__).resolve().parents[1] / 'scripts' / script.name, script)
+    uv = tmp_path / 'uv'
+    uv.write_text(
+        '#!/bin/bash\n'
+        'echo "$@" >> "$LOG"\n'
+        'if [[ "$1" == venv ]]; then\n'
+        '  mkdir -p "${!#}/bin"\n'
+        '  touch "${!#}/pyvenv.cfg"\n'
+        '  cp "$0" "${!#}/bin/python"\n'
+        'fi\n'
+    )
+    uv.chmod(0o755)
+    log = tmp_path / 'uv.log'
+    requirements = tmp_path / 'gpu packages.txt'
+    requirements.write_text('vllm\ntorch\n')
+    monkeypatch.setenv('LOG', str(log))
+    monkeypatch.setenv('PATH', f'{tmp_path}{os.pathsep}{os.environ["PATH"]}')
+
+    def run(*args):
+        return subprocess.run([script, *args], cwd=tmp_path, text=True, capture_output=True)
+
+    return run, requirements, root / '.venv-paddle-rocm', log
+
+
+@pytest.mark.parametrize('bad_input', ['missing', 'empty', 'linked', 'existing', 'sdk'])
+def test_paddle_installer_refuses_unsafe_input_before_uv(paddle_install, monkeypatch, bad_input):
+    run, requirements, venv, log = paddle_install
+    if bad_input == 'empty':
+        requirements.write_text('')
+    elif bad_input == 'linked':
+        venv.symlink_to(requirements.parent, target_is_directory=True)
+    elif bad_input == 'existing':
+        venv.mkdir()
+    elif bad_input == 'sdk':
+        monkeypatch.setenv('RYZEN_AI_INSTALLATION_PATH', str(venv / 'sdk'))
+    result = run() if bad_input == 'missing' else run(requirements)
+    assert result.returncode != 0 and result.stderr
+    assert not log.exists()
+
+
+def test_paddle_installer_checks_rocm_and_reuses_owned_environment(paddle_install):
+    run, requirements, venv, log = paddle_install
+    for _ in range(2):
+        result = run(requirements, 'python3')
+        assert result.returncode == 0, result.stderr
+    calls = log.read_text().splitlines()
+    assert calls.count(f'venv --no-project --python python3 {venv}') == 1
+    assert calls.count(f'pip install --python {venv}/bin/python -r {requirements}') == 2
+    assert calls.count(f'pip check --python {venv}/bin/python') == 2
+    assert calls.count(f'{venv.parent}/hub_runtime/paddle_worker.py --check') == 2

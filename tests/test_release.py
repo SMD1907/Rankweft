@@ -60,3 +60,14 @@ def test_no_absolute_names_in_release_manifest(tmp_path):
     make_manifest(tmp_path, str(path))
     with pytest.raises(ValueError, match='Invalid public path'):
         collect(tmp_path)
+
+
+def test_release_validates_local_headings_and_explicit_anchors():
+    files = {
+        'README.md': '[section](docs/start.md#первый-запуск)'.encode(),
+        'docs/start.md': '## Первый запуск\n<a id="legacy"></a>\n[old](#legacy)'.encode(),
+    }
+    check_links(files)
+    files['README.md'] = b'[gone](docs/start.md#obsolete)'
+    with pytest.raises(ValueError, match='obsolete'):
+        check_links(files)

@@ -1,7 +1,4 @@
 .venv/
-.venv-cuda/
-.venv-profile-export/
-.venv-paddle-rocm/
 bge-m3/
 __pycache__/
 .pytest_cache/
@@ -35,8 +32,13 @@ dist/
 *.gguf
 *.pdf
 *.jsonl
+.*.rankweft.lock
+/rocm-requirements.txt
 /model/*.json
 /model/*.model
 /paddle-smoke.tex
 
 /AGENTS.md
+
+/original-info-signature.txt
+/original-model-signature.txt

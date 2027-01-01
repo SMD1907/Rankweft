@@ -2,14 +2,13 @@
 
 ## Проверки
 
-В Linux нужны Git, Bash, tar и [uv](https://docs.astral.sh/uv/getting-started/installation/). Для тестов Rust установите Cargo и Rust 1.88 или новее. Тесты Python открывают временные порты на loopback. Для первого запуска нужен доступ к PyPI. Модели и SDK для CI не требуются.
+В Linux нужны Git, Bash, tar, Python и [uv](https://docs.astral.sh/uv/getting-started/installation/). Для тестов Rust установите Cargo и Rust 1.88 или новее. Тесты Python открывают временные порты на loopback. Для первого запуска нужен доступ к PyPI. Модели и SDK для CI не требуются.
 
 ```bash
 ./scripts/check
-UV_PYTHON=3.13 ./scripts/check
 ```
 
-Сценарий создаёт `.venv-ci` для Python 3.12 и `.venv-ci-313` для 3.13. [Хук pre-commit](../.pre-commit-config.yaml) запускает ту же проверку. Для точечного запуска после установки зависимостей используйте команды ниже.
+В Linux проверено на Python 3.12 и 3.13. Для второго запуска задайте `UV_PYTHON` по [матрице CI](workflows/ci.yml). Сценарий создаёт раздельные окружения `.venv-ci` и `.venv-ci-313`. [Хук pre-commit](../.pre-commit-config.yaml) запускает ту же проверку. Для точечного запуска после установки зависимостей используйте команды ниже.
 
 ```bash
 .venv-ci/bin/python -m pytest -q tests/test_manager.py tests/test_model_hub_routing.py
@@ -17,10 +16,10 @@ UV_PYTHON=3.13 ./scripts/check
 .venv-ci/bin/ruff format --check .
 ```
 
-[GitHub Actions](workflows/ci.yml) запускается при push, pull request и вручную.
+[GitHub Actions](workflows/ci.yml) запускает проверки при push, pull request и вручную.
 
-- В Linux проверяются `uv.lock`, зависимости, Ruff, ссылки и состав архива. В распакованном архиве выполняются установка CPU без весов, `bash -n`, оба лаунчера с `--check`, тесты Rust и pytest. Порог покрытия `hub_runtime` — 80%. Локально при отсутствии Cargo тесты Rust пропускаются.
-- В Windows на Python 3.12 проверяются настройки, маршруты, очередь, жизненный цикл и экспорт графов FP32/FP16. Эти тесты выполняются на CPU. [Проверка CUDA](../docs/windows-cuda.md) требует NVIDIA.
+- В Linux проверяются `uv.lock`, зависимости, Ruff, локальные ссылки, заголовки разделов и состав архива. В распакованном архиве выполняются установка без весов, `bash -n`, оба режима `rankweft --check`, тесты Rust и pytest. Порог покрытия `hub_runtime` равен 80%. Локально при отсутствии Cargo тесты Rust пропускаются.
+- В Windows проверяются настройки, маршруты, очередь, жизненный цикл и экспорт графов FP32/FP16. Эти тесты выполняются на CPU. [Проверка CUDA](../docs/windows-cuda.md) требует NVIDIA.
 - После успеха на обеих платформах CI сохраняет архив исходников и SHA-256 на 14 дней.
 
 ## Реальные устройства
@@ -28,8 +27,8 @@ UV_PYTHON=3.13 ./scripts/check
 [Установите SDK и модели](../docs/install.md), загрузите оба графа на NPU для создания кэшей и освободите устройство.
 
 ```bash
-./run-model-hub --check
-./run-npu-server --check
+./rankweft --check
+./rankweft standalone --check
 .venv-ci/bin/python -m scripts.check_hardware --profile bge-m3:cls1024
 ```
 
@@ -39,7 +38,7 @@ UV_PYTHON=3.13 ./scripts/check
 
 ## Изменения и архив
 
-Опишите проблему и затронутые клиенты. Добавьте тест, который воспроизводит ошибку. Для несовместимых изменений опишите переход. Формат коммитов — [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
+Опишите проблему и затронутые клиенты. Добавьте тест, который воспроизводит ошибку. Для несовместимых изменений опишите переход. Используйте формат [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
 Зависимости меняются в [pyproject.toml](../pyproject.toml) и фиксируются командой `uv lock`. Группа `cpu` содержит обычный ONNX Runtime. Группа `ci` добавляет тестовые инструменты. Для VitisAI, CUDA и ROCm используются отдельные окружения.
 

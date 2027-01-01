@@ -1,0 +1,16 @@
+[Unit]
+Description=Rankweft standalone BGE-M3 on AMD NPU
+After=network-online.target
+
+[Service]
+Type=exec
+ExecStart="%Y/../../rankweft" standalone
+Environment=NPU_SERVICE=embeddings
+Environment=EMBEDDING_RUNTIME=sdk
+Environment=EMBEDDING_BACKEND=npu
+Environment=NPU_PORT=8766
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

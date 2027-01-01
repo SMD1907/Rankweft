@@ -25,6 +25,7 @@ trap 'rm -rf -- "$work"' EXIT
 tar -xzf dist/rankweft.tar.gz -C "$work"
 cd "$work/rankweft"
 unset PYTHONPATH MODEL_HUB_CONFIG MODEL_HUB_REMOTE_EMBED_URL MODEL_HUB_RERANK_URL MODEL_HUB_ADMIN_TOKEN
+unset MODEL_HUB_VENV EMBEDDING_VENV RANKWEFT_MODEL_PYTHON MODEL_HUB_API_TOKEN MODEL_ADMIN_TOKEN
 unset NPU_EMBEDDING_DIR NPU_MODEL_DIR RANKWEFT_XDNA_PROFILE RANKWEFT_XDNA_RESIDENT
 export HF_HUB_OFFLINE=1
 if command -v cargo >/dev/null || [[ "${GITHUB_ACTIONS:-}" == true ]]; then
@@ -33,15 +34,18 @@ else
     echo 'Rust checks skipped (cargo unavailable)' >&2
 fi
 # Test the public installer in a clean tree without fetching any model files.
-UV_OFFLINE=1 ./install.sh --python "$version" > "$work/install.log" || {
+UV_OFFLINE=1 ./rankweft install --python "$version" > "$work/install.log" || {
     cat "$work/install.log" >&2
     exit 1
 }
-for file in install.sh native/aie/build run-model-hub run-npu-server scripts/{check,build-xdna,btop-npu,*.sh} benchmarks/{bench-xdna,quick-bge-*}; do
+UV_OFFLINE=1 ./rankweft install >> "$work/install.log"
+test -x rankweft
+for file in native/aie/build scripts/{check,build-xdna,btop-npu,*.sh} benchmarks/{bench-xdna,quick-bge-*}; do
     if [[ "$file" != scripts/ryzen-env.sh ]]; then test -x "$file"; fi
     bash -n "$file"
 done
-MODEL_HUB_RUNTIME=uv MODEL_HUB_VENV="$UV_PROJECT_ENVIRONMENT" ./run-model-hub --check
+printf '{"server":{"runtime":"uv"}}\n' > "$work/check-config.json"
+./rankweft serve --config "$work/check-config.json" --check
 # CI has no AMD SDK. Check the isolated interpreter without loading a model.
-NPU_SERVICE=embeddings EMBEDDING_RUNTIME=isolated EMBEDDING_BACKEND=cpu ./run-npu-server --check
+NPU_SERVICE=embeddings EMBEDDING_RUNTIME=isolated EMBEDDING_BACKEND=cpu ./rankweft standalone --check
 "$bin/python" -m pytest -q --cov=hub_runtime --cov-report=term-missing --cov-fail-under=80

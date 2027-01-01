@@ -25,9 +25,9 @@ mode, *arguments = sys.argv[1:]
 if mode not in ('--quick-bge-512', '--quick-bge-2056', '--bench-xdna'):
     sys.exit('Unknown benchmark')
 long_profile = mode == '--quick-bge-2056'
-with tempfile.TemporaryDirectory(prefix='ragctl-npu-bench-') as tmp:
+with tempfile.TemporaryDirectory(prefix='rankweft-npu-bench-') as tmp:
     ready = Path(tmp) / 'ready'
-    env = dict(os.environ, MODEL_HUB_RUNTIME='sdk')
+    env = os.environ.copy()
     if mode == '--bench-xdna' and '--profile-ops' in arguments:
         # Also remove private XRT captures if the memory guard kills the worker.
         env['TMPDIR'] = tmp
@@ -38,7 +38,11 @@ with tempfile.TemporaryDirectory(prefix='ragctl-npu-bench-') as tmp:
     next_message = started + 10
     phase = 'загрузка, компиляция и прогрев' if long_profile else 'тест'
     stage = None
-    p = subprocess.Popen([str(root / 'run-model-hub'), mode, *arguments], env=env, start_new_session=True)
+    p = subprocess.Popen(
+        [str(root / 'rankweft'), '_benchmark', mode.removeprefix('--'), *arguments],
+        env=env,
+        start_new_session=True,
+    )
     try:
         while p.poll() is None:
             memory = available()

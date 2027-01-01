@@ -1,6 +1,5 @@
 """Read the Model Hub JSON configuration without importing model dependencies."""
 
-import argparse
 import json
 from pathlib import Path
 
@@ -77,7 +76,7 @@ SECTIONS = {
 }
 
 
-def load_config(path=None):
+def load_config(path=None, *, base_dir=None):
     if path is None and not DEFAULT_CONFIG.exists():
         return {}
     path = Path(path or DEFAULT_CONFIG).expanduser().resolve()
@@ -95,17 +94,7 @@ def load_config(path=None):
                 if check is None or not check(value):
                     raise ValueError(f'{section}.{key}: unknown field or invalid value')
                 if key in ('model_dir', 'cache_dir', 'python'):
-                    values[key] = str(path.parent / Path(value).expanduser())
+                    values[key] = str((base_dir or path.parent) / Path(value).expanduser())
         return config
     except (OSError, ValueError) as exc:
         raise ValueError(f'{path}: {exc}') from exc
-
-
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument('--config', type=Path)
-    args, _ = parser.parse_known_args()
-    try:
-        print(load_config(args.config).get('server', {}).get('runtime', ''))
-    except ValueError as exc:
-        parser.error(str(exc))

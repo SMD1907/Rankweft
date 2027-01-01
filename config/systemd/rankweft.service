@@ -3,9 +3,8 @@ Description=Rankweft Model Hub
 After=network-online.target
 
 [Service]
-Type=simple
-WorkingDirectory=%h/opt/rankweft
-ExecStart=%h/opt/rankweft/run-model-hub
+Type=exec
+ExecStart="%Y/../../rankweft" serve --config "%Y/../../model-hub.json"
 Restart=on-failure
 RestartSec=5
 

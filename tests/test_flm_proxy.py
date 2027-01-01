@@ -131,6 +131,34 @@ def test_concurrent_cold_requests_share_one_process_and_restart_dead_child(flm_a
     assert not engines[1].running
 
 
+def test_first_generation_request_pulls_model_before_start(monkeypatch):
+    monkeypatch.setattr('hub_runtime.flm.shutil.which', lambda _: '/usr/bin/flm')
+    calls = []
+
+    def prepare(spec, cancelled):
+        calls.append(('pull', spec.name))
+        assert not cancelled.is_set()
+
+    def factory(spec):
+        calls.append(('start', spec.name))
+        return FakeFlm(spec)
+
+    name = FLM_MODELS[0]
+    hub = FlmHub(factory, preparer=prepare)
+    app = build_app(flm_manager=hub)
+    client = app.test_client()
+    try:
+        assert client.get('/api/status').status_code == 200
+        assert calls == []
+        assert client.post('/api/generate', json={'model': name, 'stream': False}).status_code == 200
+        assert calls == [('pull', name), ('start', name)]
+        assert client.post('/api/unload', json={'model': name, 'wait': True}).status_code == 200
+        assert client.post('/api/generate', json={'model': name, 'stream': False}).status_code == 200
+        assert calls == [('pull', name), ('start', name), ('start', name)]
+    finally:
+        app.extensions['hub'].close()
+
+
 def test_flm_unload_preserves_loaded_embedding_profile(flm_app, tmp_path):
     _, flm, _ = flm_app
     (tmp_path / 'onnx').mkdir()
@@ -165,6 +193,7 @@ def test_process_waits_for_model_and_uses_original_library_path(monkeypatch):
     monkeypatch.setattr('hub_runtime.generation.socket.create_server', bind)
     monkeypatch.setattr('hub_runtime.generation.HTTPConnection', Mock(return_value=connection))
     monkeypatch.setattr('hub_runtime.generation.subprocess.Popen', launch)
+    monkeypatch.setenv('MODEL_HUB_API_TOKEN', 'private')
     monkeypatch.setenv('LD_LIBRARY_PATH', '/sdk-libs')
     monkeypatch.setenv('MODEL_HUB_ORIGINAL_LD_LIBRARY_PATH', '/host-libs')
     engine = FlmProcess(spec)
@@ -173,6 +202,7 @@ def test_process_waits_for_model_and_uses_original_library_path(monkeypatch):
     assert launch.call_args.args[0][:7] == ['flm', 'serve', name, '--host', '127.0.0.1', '--port', '23145']
     (command,) = launch.call_args.args
     assert command[command.index('--pmode') + 1] == 'turbo'
+    assert 'MODEL_HUB_API_TOKEN' not in launch.call_args.kwargs['env']
     assert launch.call_args.kwargs['env']['LD_LIBRARY_PATH'] == '/host-libs'
     engine.close()
     process.terminate.assert_called_once()

@@ -130,7 +130,7 @@ def test_standalone_discovery_and_unload(monkeypatch):
     )
 
 
-def test_standalone_requires_npu_on_startup_and_reload(tmp_path, monkeypatch):
+def test_standalone_requires_npu_on_first_request_and_reload(tmp_path, monkeypatch):
     from unittest.mock import Mock, call
 
     from hub_runtime import standalone
@@ -140,10 +140,16 @@ def test_standalone_requires_npu_on_startup_and_reload(tmp_path, monkeypatch):
     monkeypatch.setenv('NPU_SERVICE', 'embeddings')
     monkeypatch.delenv('EMBEDDING_BACKEND', raising=False)
     monkeypatch.delenv('MODEL_ADMIN_TOKEN', raising=False)
+    monkeypatch.delenv('RANKWEFT_AUTO_PULL', raising=False)
     monkeypatch.setattr(standalone, 'BgeM3', load)
-    monkeypatch.setattr(standalone, 'serve', lambda *args, **kwargs: pytest.fail('unexpected server'))
-    with pytest.raises(RuntimeError, match='NPU unavailable'):
-        standalone.main()
+
+    def serve(app, **kwargs):
+        client = app.test_client()
+        assert client.get('/health').status_code == 503
+        assert client.post('/v1/embeddings', json={'input': 'text'}).status_code == 503
+
+    monkeypatch.setattr(standalone, 'serve', serve)
+    standalone.main()
     client = create_app().test_client()
     url = '/admin/embeddings/load'
     assert client.post(url, json={}).status_code == 503

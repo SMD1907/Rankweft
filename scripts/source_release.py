@@ -57,17 +57,31 @@ def collect(root, *, tracked=False):
 
 
 def check_links(files):
-    for name, data in files.items():
-        if not name.endswith('.md'):
-            continue
-        content = re.sub(r'^```.*?^```', '', data.decode(), flags=re.MULTILINE | re.DOTALL)
+    pages = {
+        name: re.sub(r'^```.*?^```', '', data.decode(), flags=re.MULTILINE | re.DOTALL)
+        for name, data in files.items()
+        if name.endswith('.md')
+    }
+    anchors = {}
+    for name, content in pages.items():
+        headings = re.findall(r'^#{1,6} (.+)$', content, flags=re.MULTILINE)
+        anchors[name] = {re.sub(r'[^\w -]', '', title.lower()).replace(' ', '-') for title in headings}
+        anchors[name].update(re.findall(r'<a id="([^"]+)">', content))
+    for name, content in pages.items():
         for link in re.findall(r'\]\(([^)\s]+)\)', content):
             target = urlsplit(link)
-            if target.scheme or not target.path:
+            if target.scheme or target.netloc:
                 continue
-            path = (ROOT / name).parent / unquote(target.path)
-            if path.resolve().relative_to(ROOT).as_posix() not in files:
+            path = (ROOT / name).parent / unquote(target.path) if target.path else ROOT / name
+            destination = path.resolve().relative_to(ROOT).as_posix()
+            if destination not in files:
                 raise ValueError(f'{name}: missing public link {link}')
+            if (
+                target.fragment
+                and destination in pages
+                and unquote(target.fragment) not in anchors[destination]
+            ):
+                raise ValueError(f'{name}: missing section {link}')
 
 
 def archive(root, files):

@@ -29,7 +29,6 @@ PROFILES = {
     'paddle': Profile(PADDLE_MODEL, 52629, 'image', 8),
 }
 DEFAULT_PROFILE = 'paddle'
-ROCM_IMAGE = 'rocm/vllm-dev:rocm7.2.1_navi_ubuntu24.04_py3.12_pytorch_2.9_vllm_0.16.0'
 ROCM_PROBE = """
 import torch
 
@@ -54,7 +53,7 @@ def server_command(profile, port):
     return flm_command(profile.model, port)
 
 
-def rocm_paddle_command(port, *, max_seqs, max_model_len, gpu_memory_utilization, enforce_eager):
+def rocm_paddle_command(port, *, image, max_seqs, max_model_len, gpu_memory_utilization, enforce_eager):
     args = paddle_serve_args(PROFILES['paddle'].model, '0.0.0.0', 8000, max(8192, max_model_len))
     args.extend(
         [
@@ -88,7 +87,7 @@ def rocm_paddle_command(port, *, max_seqs, max_model_len, gpu_memory_utilization
         'HF_HOME=/hf-cache',
         '--entrypoint',
         '/bin/bash',
-        ROCM_IMAGE,
+        image,
         '-c',
         'python -c "$1" || exit $?; shift; exec vllm "$@"',
         'paddle-rocm',
@@ -159,6 +158,7 @@ def main(argv=None):
         default='native',
         help='Paddle vLLM runtime: local installation or AMD ROCm Docker image',
     )
+    serve.add_argument('--rocm-image', help='Docker image with vLLM for your GPU (required for rocm)')
     serve.add_argument('--max-num-seqs', type=int, default=8, help='Paddle ROCm simultaneous sequences')
     serve.add_argument('--max-model-len', type=int, default=8192, help='Paddle ROCm context limit')
     serve.add_argument(
@@ -183,9 +183,17 @@ def main(argv=None):
         if not 1 <= port <= 65535:
             parser.error('--port must be between 1 and 65535')
         if args.command == 'serve':
+            if args.rocm_image is not None and args.paddle_runtime != 'rocm':
+                parser.error('--rocm-image requires --paddle-runtime rocm')
             if args.paddle_runtime == 'rocm':
                 if args.profile != 'paddle':
                     parser.error('--paddle-runtime rocm requires --profile paddle')
+                if (
+                    not args.rocm_image
+                    or args.rocm_image.startswith('-')
+                    or re.search(r'\s', args.rocm_image)
+                ):
+                    parser.error('--paddle-runtime rocm requires a Docker image name via --rocm-image')
                 if not 1 <= args.max_num_seqs <= 32 or not 2048 <= args.max_model_len <= 131072:
                     parser.error('ROCm requires --max-num-seqs 1..32 and --max-model-len 2048..131072')
                 if not 0 < args.gpu_memory_utilization <= 1:
@@ -193,6 +201,7 @@ def main(argv=None):
                 require_rocm_host()
                 command = rocm_paddle_command(
                     port,
+                    image=args.rocm_image,
                     max_seqs=args.max_num_seqs,
                     max_model_len=args.max_model_len,
                     gpu_memory_utilization=args.gpu_memory_utilization,

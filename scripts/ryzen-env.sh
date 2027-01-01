@@ -1,4 +1,4 @@
-# Sourced by both Linux launchers with the chosen SDK interpreter.
+# Sourced by the Linux launcher with the chosen SDK interpreter.
 rankweft_ryzen_environment() {
   local venv="$1" python="$1/bin/python" xrt compat site pylib paths
   xrt="${XILINX_XRT:-/opt/xilinx/xrt}"
